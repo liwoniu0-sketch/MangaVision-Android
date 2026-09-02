@@ -31,7 +31,7 @@ jobs:
         with:
           gradle-version: '8.5'
 
-      - name: Ensure Persistent Release Keystore (固化固定签名)
+      - name: Ensure Keystore Alias Consistency (确保签名证书与别名规范一致)
         run: |
           if [ ! -f mangavision-release.jks ]; then
             keytool -genkeypair -v \
@@ -43,6 +43,8 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=MangaVision, OU=Dev, O=MangaVision, L=Beijing, ST=Beijing, C=CN"
+          else
+            echo "Using tracked persistent keystore from Git repository."
           fi
 
       - name: Build Release APK
@@ -52,37 +54,38 @@ jobs:
       - name: Rename and Prepare APK Artifact
         run: |
           mkdir -p release-apk
-          cp app/build/outputs/apk/release/*.apk release-apk/MangaVision-v1.0.4.apk
-          echo "APK successfully built and signed with persistent key."
+          cp app/build/outputs/apk/release/*.apk release-apk/MangaVision-v1.0.5.apk
+          echo "APK successfully built and signed."
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MangaVision-v1.0.4-APK
-          path: release-apk/MangaVision-v1.0.4.apk
+          name: MangaVision-v1.0.5-APK
+          path: release-apk/MangaVision-v1.0.5.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         with:
-          tag_name: v1.0.4
-          name: "🏮 MangaVision Android v1.0.4 翻页防重叠与丝滑清屏版"
+          tag_name: v1.0.5
+          name: "🏮 MangaVision Android v1.0.5 固化签名基准版"
           body: |
-            ### 🏮 MangaVision 漫画视觉汉化 (Android 原生应用 v1.0.4)
+            ### 🏮 MangaVision 漫画视觉汉化 (Android 原生应用 v1.0.5)
             
-            > **专为翻页防重叠、0ms 瞬间清屏与全场景无感交互深度优化版**
+            > **永久固化官方 Release 签名证书基准版**
             
-            #### 🛠️ v1.0.4 核心优化与修复：
-            - 🧹 **0ms 瞬间清屏（彻底解决翻页文字重合）**：点击翻译瞬间立即 0ms 销毁旧图层，确保截取干净生肉原图，彻底杜绝新旧对白文字叠在一起！
-            - 👆 **单击悬浮球智能切换**：当前屏幕有文字时，**单击悬浮球即一键清除文字还原纯净屏幕**；无文字时单击立即汉化，极度符合看漫画习惯！
-            - 📱 **锁屏/切软件自动清理**：增加系统熄屏与后台广播监听，锁屏或切到桌面/其他应用时自动清除浮层，文字绝不赖在屏幕上。
-            - 🖐️ **长按悬浮球强制清屏**：长按悬浮球超过 0.6 秒强制重置并清除所有浮层。
+            #### 🛠️ v1.0.5 核心重点说明：
+            - 🔑 **签名证书永久固化提交**：已将官方 Release 签名密钥库 (`mangavision-release.jks`) 正式纳入 Git 仓库源码追踪，云端 CI 永远使用同一份密钥进行编译签名！
+            - 🔄 **覆盖更新基准版本**：
+              - ⚠️ **请务必先彻底卸载手机上的旧版本**；
+              - 安装本次发布的 **`MangaVision-v1.0.5.apk` 作为基准版本**；
+              - **从本版本（v1.0.5）开始，今后所有更新（v1.0.6、v1.0.7...）均 100% 绝对支持无缝直接覆盖安装，绝不再报签名冲突！**
             
             #### 📱 安装指南：
-            直接下载下方 Assets 中的 `MangaVision-v1.0.4.apk`，**直接覆盖安装即可升级**（已固化签名，无需卸载旧版）！
+            彻底卸载旧版后，直接下载安装下方 Assets 中的 `MangaVision-v1.0.5.apk` 即可！
           draft: false
           prerelease: false
           files: |
-            release-apk/MangaVision-v1.0.4.apk
+            release-apk/MangaVision-v1.0.5.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
