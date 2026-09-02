@@ -11,7 +11,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -32,7 +31,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.ProgressBar
-import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.mangavision.app.R
@@ -166,8 +164,6 @@ class FloatingService : Service() {
         windowManager.addView(floatView, params)
 
         val bubbleRoot = floatView?.findViewById<View>(R.id.bubble_root)
-        val progressBar = floatView?.findViewById<ProgressBar>(R.id.bubble_progress)
-        val icon = floatView?.findViewById<ImageView>(R.id.bubble_icon)
 
         var initialX = 0
         var initialY = 0
@@ -196,15 +192,12 @@ class FloatingService : Service() {
                     if (dx < 10 && dy < 10) {
                         val now = System.currentTimeMillis()
                         if (now - lastClickTime < 300) {
-                            // 双击：切换【原图/译图】
                             toggleTranslationView()
                         } else {
-                            // 单击：触发全屏瞬时汉化
                             triggerScreenTranslation()
                         }
                         lastClickTime = now
                     } else {
-                        // 吸附到最近边缘
                         params.x = if (params.x < screenWidth / 2) 20 else screenWidth - 180
                         windowManager.updateViewLayout(floatView, params)
                     }
@@ -223,7 +216,6 @@ class FloatingService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        // 默认让覆盖层能够接收点击以切换原图，也可穿透
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -251,7 +243,7 @@ class FloatingService : Service() {
 
     private fun triggerScreenTranslation() {
         if (isTranslating) {
-            showToast("正在翻译中，请稍候...")
+            showToast("正在汉化中，请稍候...")
             return
         }
 
@@ -261,7 +253,6 @@ class FloatingService : Service() {
 
         serviceScope.launch {
             try {
-                // 1. 无感截取屏幕 Bitmap
                 val bitmap = captureScreenBitmap()
                 if (bitmap == null) {
                     showToast("截屏失败，请检查截屏授权")
@@ -271,17 +262,16 @@ class FloatingService : Service() {
                 }
 
                 val config = AppConfig.load(applicationContext)
-
-                // 2. 执行双轨容灾翻译流水线
                 val bubbles = processTranslationPipeline(bitmap, config)
 
                 if (bubbles.isNotEmpty()) {
                     lastBubbles = bubbles
                     overlayView?.setBubbles(bubbles)
                     vibrateShort()
-                    showToast("✨ 汉化完成 (共 ${bubbles.size} 处气泡)")
+                    val usedModel = config.getEffectiveGeminiModel()
+                    showToast("✨ 汉化完成 (共 ${bubbles.size} 处气泡 | 模型: $usedModel)")
                 } else {
-                    showToast("未检测到有效气泡文字")
+                    showToast("未检测到有效对白文字")
                 }
             } catch (e: Exception) {
                 showToast("翻译出错: ${e.message}")
@@ -292,44 +282,62 @@ class FloatingService : Service() {
         }
     }
 
+    /**
+     * 流水线架构：
+     * 1. 纯第三方免费 OCR 服务提取文字与气泡坐标（非 AI，零 Token 消耗）；
+     * 2. 使用生效模型（默认 gemini-3.5-flash-lite 或用户自定义模型）进行地道汉化；
+     * 3. 失败时自动降级至 Google Free / 微软免费翻译通道。
+     */
     private suspend fun processTranslationPipeline(bitmap: Bitmap, config: AppConfig): List<MangaBubble> = withContext(Dispatchers.IO) {
-        // 首选：Gemini 原生多模态视觉直连（单次请求完成气泡定位与汉化）
+        val targetModel = config.getEffectiveGeminiModel()
+
+        // 步骤 1：纯第三方免费 OCR 服务提取气泡与原文
+        val ocrBoxes = ocrEngine.recognizeBoxes(
+            bitmap = bitmap,
+            keyList = config.ocrApiKeyList,
+            sourceLang = config.sourceLang,
+            customEndpoint = config.ocrCustomUrl
+        )
+
+        // 步骤 2：对白汉化流转
+        if (ocrBoxes.isNotEmpty()) {
+            if (config.geminiKeys.isNotBlank()) {
+                try {
+                    val translated = geminiEngine.translateBubbleTexts(
+                        bubbles = ocrBoxes,
+                        rawKeys = config.geminiKeys,
+                        model = targetModel,
+                        targetLang = config.targetLang,
+                        sourceLang = config.sourceLang
+                    )
+                    if (translated.isNotEmpty()) return@withContext translated
+                } catch (_: Exception) {}
+            }
+
+            if (config.deepseekKey.isNotBlank()) {
+                try {
+                    val dsTranslated = fallbackEngine.translateWithDeepSeek(ocrBoxes, config.deepseekKey, config.targetLang)
+                    if (dsTranslated.isNotEmpty()) return@withContext dsTranslated
+                } catch (_: Exception) {}
+            }
+
+            // 保底：谷歌/微软免费机器翻译
+            return@withContext fallbackEngine.translateWithGoogleFree(ocrBoxes, config.targetLang)
+        }
+
+        // 兜底模式：如果第三方 OCR 未能检测到文字，尝试使用 Gemini 视觉多模态直连全页扫描
         if (config.geminiKeys.isNotBlank()) {
             try {
-                val results = geminiEngine.translateScreenImage(
+                return@withContext geminiEngine.translateScreenImage(
                     bitmap = bitmap,
                     rawKeys = config.geminiKeys,
-                    model = config.geminiModel,
+                    model = targetModel,
                     targetLang = config.targetLang
                 )
-                if (results.isNotEmpty()) return@withContext results
-            } catch (e: Exception) {
-                // Gemini 失败，平滑降级至备用 OCR 轨道
-            }
+            } catch (_: Exception) {}
         }
 
-        // 备选保底：OCR.space 免费多引擎提取 + 混合翻译
-        val ocrBoxes = ocrEngine.recognizeBoxes(bitmap, config.ocrApiKeyList, config.sourceLang)
-        if (ocrBoxes.isEmpty()) return@withContext emptyList()
-
-        // 翻译文本
-        var translated = when (config.service) {
-            "ocr_google" -> fallbackEngine.translateWithGoogleFree(ocrBoxes, config.targetLang)
-            "ocr_microsoft" -> fallbackEngine.translateWithMicrosoftFree(ocrBoxes, config.targetLang)
-            else -> {
-                if (config.deepseekKey.isNotBlank()) {
-                    fallbackEngine.translateWithDeepSeek(ocrBoxes, config.deepseekKey, config.targetLang)
-                } else {
-                    fallbackEngine.translateWithGoogleFree(ocrBoxes, config.targetLang)
-                }
-            }
-        }
-
-        if (translated.isEmpty() || translated.all { it.translation == it.original }) {
-            translated = fallbackEngine.translateWithGoogleFree(ocrBoxes, config.targetLang)
-        }
-
-        return@withContext translated
+        return@withContext emptyList()
     }
 
     private fun captureScreenBitmap(): Bitmap? {

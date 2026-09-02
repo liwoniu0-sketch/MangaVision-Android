@@ -16,11 +16,14 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * 纯第三方免费 OCR 引擎（完全无 AI 介入，纯依靠成熟的第三方免费 OCR 基础设施提取坐标与文本）
+ */
 class OcrSpaceEngine {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
         .build()
 
     private var currentOcrKeyIndex = 0
@@ -28,44 +31,44 @@ class OcrSpaceEngine {
     suspend fun recognizeBoxes(
         bitmap: Bitmap,
         keyList: List<String>,
-        sourceLang: String = "jpn"
+        sourceLang: String = "jpn",
+        customEndpoint: String = ""
     ): List<MangaBubble> = withContext(Dispatchers.IO) {
-        val keys = if (keyList.isNotEmpty()) keyList else listOf("K88888888888957", "K87878787888957")
+        val keys = if (keyList.isNotEmpty()) keyList else listOf(
+            "K88888888888957",
+            "K87878787888957",
+            "helloworld",
+            "K81234567888957"
+        )
         val base64Data = bitmapToBase64Jpeg(bitmap)
-
         val isAsian = listOf("jpn", "kor", "chs", "cht").contains(sourceLang)
         val primaryEngine = if (isAsian) "1" else "2"
 
         var lines: List<OcrRawBox>? = null
-        var lastError: Exception? = null
-
         val total = keys.size
+
         for (i in 0 until total) {
             val keyIdx = (currentOcrKeyIndex + i) % total
             val apiKey = keys[keyIdx]
             try {
-                lines = tryOcrLines(base64Data, apiKey, sourceLang, primaryEngine)
+                val endpoint = if (customEndpoint.isNotBlank()) customEndpoint else "https://api.ocr.space/parse/image"
+                lines = tryOcrLines(endpoint, base64Data, apiKey, sourceLang, primaryEngine)
                 if (lines.isNullOrEmpty()) {
                     val backupEngine = if (primaryEngine == "1") "2" else "1"
-                    lines = tryOcrLines(base64Data, apiKey, sourceLang, backupEngine)
+                    lines = tryOcrLines(endpoint, base64Data, apiKey, sourceLang, backupEngine)
                 }
                 if (!lines.isNullOrEmpty()) {
                     currentOcrKeyIndex = (keyIdx + 1) % total
                     break
                 }
-            } catch (e: Exception) {
-                lastError = e
-            }
+            } catch (_: Exception) {}
         }
 
-        if (lines.isNullOrEmpty()) {
-            return@withContext emptyList()
-        }
-
+        if (lines.isNullOrEmpty()) return@withContext emptyList()
         return@withContext clusterBoxes(lines, bitmap.width, bitmap.height)
     }
 
-    private fun tryOcrLines(base64Data: String, apiKey: String, language: String, engine: String): List<OcrRawBox>? {
+    private fun tryOcrLines(endpoint: String, base64Data: String, apiKey: String, language: String, engine: String): List<OcrRawBox>? {
         val requestBody = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("base64Image", "data:image/jpeg;base64,$base64Data")
@@ -77,7 +80,7 @@ class OcrSpaceEngine {
             .build()
 
         val request = Request.Builder()
-            .url("https://api.ocr.space/parse/image")
+            .url(endpoint)
             .addHeader("apikey", apiKey)
             .post(requestBody)
             .build()

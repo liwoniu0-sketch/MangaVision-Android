@@ -63,7 +63,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initViews() {
-        // 填充 Gemini 模型下拉列表 (默认选中 gemini-2.0-flash-lite / gemini-2.5-flash-lite 等轻量极速模型)
+        // 填充模型下拉列表（默认选中 gemini-3.5-flash-lite）
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, appConfig.geminiModelList)
         binding.spinnerGeminiModel.adapter = adapter
         val selectedIdx = appConfig.geminiModelList.indexOf(appConfig.geminiModel)
@@ -78,7 +78,9 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
+        binding.etCustomModel.setText(appConfig.customGeminiModel)
         binding.etGeminiKeys.setText(appConfig.geminiKeys)
+        binding.etCustomOcrUrl.setText(appConfig.ocrCustomUrl)
         binding.etDeepseekKey.setText(appConfig.deepseekKey)
 
         binding.btnToggleService.setOnClickListener {
@@ -91,12 +93,15 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnSaveConfig.setOnClickListener {
             saveUserConfig()
-            Toast.makeText(this, "配置已保存！", Toast.LENGTH_SHORT).show()
+            val effectiveModel = appConfig.getEffectiveGeminiModel()
+            Toast.makeText(this, "配置已保存！生效模型: $effectiveModel", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun saveUserConfig() {
+        appConfig.customGeminiModel = binding.etCustomModel.text.toString().trim()
         appConfig.geminiKeys = binding.etGeminiKeys.text.toString().trim()
+        appConfig.ocrCustomUrl = binding.etCustomOcrUrl.text.toString().trim()
         appConfig.deepseekKey = binding.etDeepseekKey.text.toString().trim()
         AppConfig.save(this, appConfig)
     }

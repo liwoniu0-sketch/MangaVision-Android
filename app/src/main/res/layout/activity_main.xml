@@ -45,7 +45,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="生肉漫画屏幕原位多模态汉化器 v1.0.0"
+                    android:text="第三方免费OCR + 自定义AI汉化 v1.0.1"
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -79,7 +79,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="开启后可在任意漫画App、浏览器或相册中点击悬浮球一键原位汉化"
+                    android:text="开启后在任何漫画App中点击悬浮球一键无感截屏并原位覆盖汉化"
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
 
@@ -97,7 +97,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Gemini 基础模型与 Key 配置卡片 -->
+        <!-- 翻译模型与自定义模型配置卡片 (默认 gemini-3.5-flash-lite) -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -116,7 +116,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🧠 Gemini 视觉多模态直连 (首选通道)"
+                    android:text="🧠 翻译模型与自定义模型配置"
                     android:textColor="@color/text_primary"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -125,7 +125,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="支持多 Key 换行自动轮询容灾，注入破审查汉化组专家提示词"
+                    android:text="默认基础翻译模型为 gemini-3.5-flash-lite，支持自由输入自定义模型"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
@@ -133,7 +133,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="视觉模型选择 (默认轻量极速模型)"
+                    android:text="预设模型选择"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
 
@@ -144,11 +144,35 @@
                     android:layout_marginTop="6dp"
                     android:background="@drawable/bg_spinner" />
 
+                <!-- 自定义模型名称输入框 -->
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:hint="自定义模型名称 (如: gemini-3.5-flash-lite)"
+                    android:textColorHint="@color/text_secondary"
+                    app:boxBackgroundColor="#0F172A"
+                    app:boxCornerRadiusBottomEnd="10dp"
+                    app:boxCornerRadiusBottomStart="10dp"
+                    app:boxCornerRadiusTopEnd="10dp"
+                    app:boxCornerRadiusTopStart="10dp"
+                    app:boxStrokeColor="@color/primary">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_custom_model"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="text"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <!-- Gemini API Keys 输入框 -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:hint="Gemini API Keys (支持多Key换行粘贴)"
+                    android:hint="Gemini API Keys (支持多Key换行粘贴轮询)"
                     android:textColorHint="@color/text_secondary"
                     app:boxBackgroundColor="#0F172A"
                     app:boxCornerRadiusBottomEnd="10dp"
@@ -167,10 +191,11 @@
                         android:textColor="@color/text_primary"
                         android:textSize="13sp" />
                 </com.google.android.material.textfield.TextInputLayout>
+
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 备用多引擎 OCR 与容灾卡片 -->
+        <!-- 第三方免费 OCR 服务与保底配置卡片 (非AI) -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -189,7 +214,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🛡️ 备用免费 OCR 与多引擎容灾通道"
+                    android:text="🛡️ 第三方免费 OCR 服务 (纯OCR无AI)"
                     android:textColor="@color/text_primary"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -198,7 +223,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="已内置多组备用 OCR API Key 轮询与 Google Free / 微软 Edge 免费机器翻译保底，Gemini 异常时无缝接管"
+                    android:text="OCR 阶段完全使用第三方免费基础设施（内置 5 组免费轮询 Key 与 Google/Edge 机器翻译保底），不消耗 AI 视觉 Token"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
@@ -206,7 +231,29 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:hint="DeepSeek API Key (选填，用于增强OCR翻译)"
+                    android:hint="自定义第三方 OCR API 地址 (选填，留空使用内置免费节点)"
+                    android:textColorHint="@color/text_secondary"
+                    app:boxBackgroundColor="#0F172A"
+                    app:boxCornerRadiusBottomEnd="10dp"
+                    app:boxCornerRadiusBottomStart="10dp"
+                    app:boxCornerRadiusTopEnd="10dp"
+                    app:boxCornerRadiusTopStart="10dp"
+                    app:boxStrokeColor="@color/primary">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_custom_ocr_url"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textUri"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:hint="DeepSeek API Key (选填，备用翻译引擎)"
                     android:textColorHint="@color/text_secondary"
                     app:boxBackgroundColor="#0F172A"
                     app:boxCornerRadiusBottomEnd="10dp"
