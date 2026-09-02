@@ -1,9 +1,10 @@
 package com.mangavision.app.ui
 
 import android.Manifest
-import android.content.ComponentName
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -30,13 +31,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var appConfig: AppConfig
 
+    private val serviceStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                FloatingService.ACTION_SERVICE_STARTED -> updateServiceButtonUI(true)
+                FloatingService.ACTION_SERVICE_STOPPED -> updateServiceButtonUI(false)
+            }
+        }
+    }
+
     private val overlayPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
         if (checkOverlayPermission()) {
             Toast.makeText(this, "悬浮窗权限已成功获取！", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "提示：红米/小米手机请务必在权限管理中开启【显示悬浮窗】与【后台弹出界面】！", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "提示：红米手机请务必在权限管理中开启【显示悬浮窗】与【后台弹出界面】！", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -48,6 +58,7 @@ class MainActivity : AppCompatActivity() {
             startFloatingService(result.resultCode, result.data!!)
         } else {
             Toast.makeText(this, "需要授予屏幕截取权限方可识别漫画画面！", Toast.LENGTH_SHORT).show()
+            updateServiceButtonUI(false)
         }
     }
 
@@ -59,15 +70,31 @@ class MainActivity : AppCompatActivity() {
         appConfig = AppConfig.load(this)
         initViews()
         checkNotificationPermission()
+
+        val filter = IntentFilter().apply {
+            addAction(FloatingService.ACTION_SERVICE_STARTED)
+            addAction(FloatingService.ACTION_SERVICE_STOPPED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(serviceStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(serviceStateReceiver, filter)
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        updateServiceButtonState()
+        updateServiceButtonUI(FloatingService.isRunning)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try {
+            unregisterReceiver(serviceStateReceiver)
+        } catch (_: Exception) {}
     }
 
     private fun initViews() {
-        // 填充模型下拉列表（默认选中 gemini-3.5-flash-lite）
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, appConfig.geminiModelList)
         binding.spinnerGeminiModel.adapter = adapter
         val selectedIdx = appConfig.geminiModelList.indexOf(appConfig.geminiModel)
@@ -110,8 +137,8 @@ class MainActivity : AppCompatActivity() {
         AppConfig.save(this, appConfig)
     }
 
-    private fun updateServiceButtonState() {
-        if (FloatingService.isRunning) {
+    private fun updateServiceButtonUI(isRunning: Boolean) {
+        if (isRunning) {
             binding.btnToggleService.text = "🛑 停止悬浮汉化服务"
             binding.btnToggleService.setBackgroundColor(ContextCompat.getColor(this, R.color.accent))
         } else {
@@ -148,7 +175,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openOverlayPermissionSetting() {
-        // 优先适配小米 / 红米 HyperOS (MIUI) 权限页面
         try {
             val miuiIntent = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
                 setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
@@ -183,19 +209,20 @@ class MainActivity : AppCompatActivity() {
             } else {
                 startService(serviceIntent)
             }
-            Toast.makeText(this, "🎉 悬浮汉化球已在屏幕右侧就绪！\n（若未出现，请检查红米手机【后台弹出界面】权限）", Toast.LENGTH_LONG).show()
-            updateServiceButtonState()
+            updateServiceButtonUI(true)
+            Toast.makeText(this, "🎉 悬浮汉化球已就绪！\n（请确认红米手机已开启【后台弹出界面】）", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Log.e(TAG, "startFloatingService failed", e)
             Toast.makeText(this, "服务启动失败: ${e.message}", Toast.LENGTH_LONG).show()
+            updateServiceButtonUI(false)
         }
     }
 
     private fun stopFloatingService() {
         val serviceIntent = Intent(this, FloatingService::class.java)
         stopService(serviceIntent)
+        updateServiceButtonUI(false)
         Toast.makeText(this, "悬浮服务已停止", Toast.LENGTH_SHORT).show()
-        updateServiceButtonState()
     }
 
     private fun checkNotificationPermission() {

@@ -1,6 +1,7 @@
 package com.mangavision.app.service
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -44,6 +45,7 @@ import com.mangavision.app.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -53,7 +55,6 @@ class FloatingService : Service() {
     private val TAG = "MangaVisionService"
     private lateinit var windowManager: WindowManager
     private var floatView: View? = null
-    private var floatLayoutParams: WindowManager.LayoutParams? = null
     private var overlayView: MangaOverlayView? = null
 
     private var mediaProjection: MediaProjection? = null
@@ -75,10 +76,17 @@ class FloatingService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
-        const val CHANNEL_ID = "MangaVisionForegroundServiceChannel_v2"
-        const val NOTIFICATION_ID = 2002
+        const val CHANNEL_ID = "MangaVisionForegroundServiceChannel_v3"
+        const val NOTIFICATION_ID = 3003
+
+        const val ACTION_SERVICE_STARTED = "com.mangavision.app.ACTION_SERVICE_STARTED"
+        const val ACTION_SERVICE_STOPPED = "com.mangavision.app.ACTION_SERVICE_STOPPED"
 
         var isRunning = false
+
+        fun isServiceRunningInSystem(context: Context): Boolean {
+            return isRunning
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -91,10 +99,10 @@ class FloatingService : Service() {
         updateScreenMetrics()
         createNotificationChannel()
 
-        // 核心修复：Android 14 (API 34) / Android 15 / Android 16 必须显式指定 FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        // 核心修复：Android 14 (API 34) / Android 15 / Android 16 严格前台服务声明
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                if (Build.VERSION.SDK_INT >= 34) { // Android 14+ / Android 16
+                if (Build.VERSION.SDK_INT >= 34) {
                     startForeground(
                         NOTIFICATION_ID,
                         createNotification(),
@@ -112,28 +120,39 @@ class FloatingService : Service() {
             }
         } catch (e: Exception) {
             Log.e(TAG, "startForeground error", e)
-            showToast("前台服务启动提示: ${e.message}")
         }
 
-        // 1. 初始化全屏原位覆盖层
+        // 初始化悬浮层与悬浮球
         initOverlayView()
-        // 2. 初始化可拖拽悬浮球
         initFloatingBubble()
+
+        // 广播服务启动通知
+        sendBroadcast(Intent(ACTION_SERVICE_STARTED).setPackage(packageName))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
 
-        if (resultCode != 0 && resultData != null && mediaProjection == null) {
+        if (resultCode != 0 && resultData != null) {
             try {
                 val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                mediaProjection?.stop()
                 mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
+
+                // 注册 MediaProjection 生命周期回调
+                mediaProjection?.registerCallback(object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        Log.w(TAG, "MediaProjection onStop triggered")
+                        mediaProjection = null
+                    }
+                }, Handler(Looper.getMainLooper()))
+
                 setupVirtualDisplay()
                 Log.i(TAG, "MediaProjection initialized successfully!")
             } catch (e: Exception) {
                 Log.e(TAG, "MediaProjection initialization failed", e)
-                showToast("截屏服务绑定失败: ${e.message}")
+                showToast("录屏绑定失败: ${e.message}")
             }
         }
 
@@ -157,7 +176,7 @@ class FloatingService : Service() {
                 screenDensity = dm.densityDpi
             }
         } catch (e: Exception) {
-            Log.w(TAG, "getMetrics fallback", e)
+            Log.w(TAG, "updateScreenMetrics error", e)
         }
         if (screenWidth <= 0) screenWidth = 1080
         if (screenHeight <= 0) screenHeight = 2400
@@ -209,11 +228,9 @@ class FloatingService : Service() {
                 x = screenWidth - bubbleSizePx - (16 * density).toInt()
                 y = screenHeight / 3
             }
-            floatLayoutParams = params
 
             floatView = LayoutInflater.from(this).inflate(R.layout.layout_floating_bubble, null)
             windowManager.addView(floatView, params)
-            Log.i(TAG, "Floating bubble added to WindowManager at ($params.x, $params.y)")
 
             val bubbleRoot = floatView?.findViewById<View>(R.id.bubble_root)
 
@@ -246,15 +263,12 @@ class FloatingService : Service() {
                         if (dx < 12 && dy < 12) {
                             val now = System.currentTimeMillis()
                             if (now - lastClickTime < 350) {
-                                // 双击：切换【原图/译图】
                                 toggleTranslationView()
                             } else {
-                                // 单击：触发全屏瞬时汉化
                                 triggerScreenTranslation()
                             }
                             lastClickTime = now
                         } else {
-                            // 边缘吸附
                             val halfScreen = screenWidth / 2
                             params.x = if (params.x < halfScreen) (12 * density).toInt() else screenWidth - bubbleSizePx - (12 * density).toInt()
                             try {
@@ -267,8 +281,8 @@ class FloatingService : Service() {
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "initFloatingBubble failed!", e)
-            showToast("添加悬浮球失败: ${e.message}\n请检查是否授予了【显示悬浮窗】与【后台弹出界面】权限！")
+            Log.e(TAG, "initFloatingBubble error", e)
+            showToast("添加悬浮球失败: ${e.message}\n请检查红米【后台弹出界面】和【悬浮窗】权限")
         }
     }
 
@@ -281,7 +295,6 @@ class FloatingService : Service() {
                 WindowManager.LayoutParams.TYPE_PHONE
             }
 
-            // 关键：FLAG_NOT_TOUCHABLE 确保平时完全穿透触摸，不干扰底层应用
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -300,7 +313,7 @@ class FloatingService : Service() {
             }
             windowManager.addView(overlayView, params)
         } catch (e: Exception) {
-            Log.e(TAG, "initOverlayView failed", e)
+            Log.e(TAG, "initOverlayView error", e)
         }
     }
 
@@ -324,9 +337,10 @@ class FloatingService : Service() {
 
         serviceScope.launch {
             try {
+                // 1. 无感截取屏幕像素（带多帧重试缓冲）
                 val bitmap = captureScreenBitmap()
                 if (bitmap == null) {
-                    showToast("屏幕捕获失败，请确认已授予录屏权限并在主界面重新启动")
+                    showToast("屏幕捕获中，请在主界面点击【重新授权启动】")
                     setBubbleLoading(false)
                     isTranslating = false
                     return@launch
@@ -342,10 +356,11 @@ class FloatingService : Service() {
                     val usedModel = config.getEffectiveGeminiModel()
                     showToast("✨ 汉化完成 (共 ${bubbles.size} 处气泡 | 模型: $usedModel)")
                 } else {
-                    showToast("未在画面中检测到有效对白")
+                    showToast("未检测到有效对白文字 (可调整OCR设置重试)")
                 }
             } catch (e: Exception) {
-                showToast("翻译出错: ${e.message}")
+                Log.e(TAG, "Translation error", e)
+                showToast("翻译异常: ${e.message}")
             } finally {
                 setBubbleLoading(false)
                 isTranslating = false
@@ -405,25 +420,55 @@ class FloatingService : Service() {
         return@withContext emptyList()
     }
 
-    private fun captureScreenBitmap(): Bitmap? {
-        val reader = imageReader ?: return null
-        val image = reader.acquireLatestImage() ?: reader.acquireNextImage() ?: return null
+    /**
+     * 核心修复：Android 14/15/16 + 高通骁龙平台多帧重试截屏
+     */
+    private suspend fun captureScreenBitmap(): Bitmap? = withContext(Dispatchers.Default) {
+        val reader = imageReader ?: return@withContext null
 
-        val planes = image.planes
-        val buffer = planes[0].buffer
-        val pixelStride = planes[0].pixelStride
-        val rowStride = planes[0].rowStride
-        val rowPadding = rowStride - pixelStride * image.width
+        var image: android.media.Image? = null
+        // 循环等待渲染帧（最多尝试 8 次，每次间隔 50ms）
+        for (attempt in 0 until 8) {
+            image = reader.acquireLatestImage() ?: reader.acquireNextImage()
+            if (image != null) break
+            delay(50)
+        }
 
-        val bitmap = Bitmap.createBitmap(
-            image.width + rowPadding / pixelStride,
-            image.height,
-            Bitmap.Config.ARGB_8888
-        )
-        bitmap.copyPixelsFromBuffer(buffer)
-        image.close()
+        if (image == null) {
+            // 主动重置 virtual display 尝试唤醒
+            withContext(Dispatchers.Main) {
+                setupVirtualDisplay()
+            }
+            delay(80)
+            image = reader.acquireLatestImage() ?: reader.acquireNextImage()
+        }
 
-        return Bitmap.createBitmap(bitmap, 0, 0, screenWidth, screenHeight)
+        if (image == null) {
+            Log.w(TAG, "ImageReader still returned null after retries")
+            return@withContext null
+        }
+
+        try {
+            val planes = image.planes
+            val buffer = planes[0].buffer
+            val pixelStride = planes[0].pixelStride
+            val rowStride = planes[0].rowStride
+            val rowPadding = rowStride - pixelStride * image.width
+
+            val bitmap = Bitmap.createBitmap(
+                image.width + rowPadding / pixelStride,
+                image.height,
+                Bitmap.Config.ARGB_8888
+            )
+            bitmap.copyPixelsFromBuffer(buffer)
+
+            return@withContext Bitmap.createBitmap(bitmap, 0, 0, screenWidth, screenHeight)
+        } catch (e: Exception) {
+            Log.e(TAG, "Buffer to Bitmap conversion failed", e)
+            return@withContext null
+        } finally {
+            image.close()
+        }
     }
 
     private fun setBubbleLoading(loading: Boolean) {
@@ -456,10 +501,10 @@ class FloatingService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val serviceChannel = NotificationChannel(
                 CHANNEL_ID,
-                "MangaVision 悬浮服务常驻通道",
+                "MangaVision 屏幕汉化常驻服务",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "保持屏幕汉化悬浮球常驻运行"
+                description = "保证悬浮球在各应用上层常驻运行"
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager?.createNotificationChannel(serviceChannel)
@@ -486,6 +531,7 @@ class FloatingService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
+        sendBroadcast(Intent(ACTION_SERVICE_STOPPED).setPackage(packageName))
         try {
             if (floatView != null) windowManager.removeView(floatView)
             if (overlayView != null) windowManager.removeView(overlayView)

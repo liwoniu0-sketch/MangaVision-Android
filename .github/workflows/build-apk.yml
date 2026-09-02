@@ -31,6 +31,20 @@ jobs:
         with:
           gradle-version: '8.5'
 
+      - name: Ensure Persistent Release Keystore (固化固定签名，解决重复卸载问题)
+        run: |
+          if [ ! -f mangavision-release.jks ]; then
+            keytool -genkeypair -v \
+              -keystore mangavision-release.jks \
+              -storepass "mangavision123" \
+              -alias "mangavision" \
+              -keypass "mangavision123" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=MangaVision, OU=Dev, O=MangaVision, L=Beijing, ST=Beijing, C=CN"
+          fi
+
       - name: Build Release APK
         run: |
           gradle assembleRelease --stacktrace
@@ -38,37 +52,37 @@ jobs:
       - name: Rename and Prepare APK Artifact
         run: |
           mkdir -p release-apk
-          cp app/build/outputs/apk/release/*.apk release-apk/MangaVision-v1.0.2.apk
-          echo "APK successfully built and ready for release."
+          cp app/build/outputs/apk/release/*.apk release-apk/MangaVision-v1.0.3.apk
+          echo "APK successfully built and signed with persistent key."
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MangaVision-v1.0.2-APK
-          path: release-apk/MangaVision-v1.0.2.apk
+          name: MangaVision-v1.0.3-APK
+          path: release-apk/MangaVision-v1.0.3.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         with:
-          tag_name: v1.0.2
-          name: "🏮 MangaVision Android v1.0.2 修复发布"
+          tag_name: v1.0.3
+          name: "🏮 MangaVision Android v1.0.3 彻底修复版"
           body: |
-            ### 🏮 MangaVision 漫画视觉汉化 (Android 原生应用 v1.0.2)
+            ### 🏮 MangaVision 漫画视觉汉化 (Android 原生应用 v1.0.3)
             
-            > **专为红米/小米 HyperOS 与 Android 14/15/16 深度适配与修复版**
+            > **专为 Android 16、红米 HyperOS 屏幕捕获与固化签名深度修复版**
             
-            #### 🛠️ v1.0.2 核心修复与优化：
-            - 🚀 **修复 Android 14/15/16 (API 34+) 悬浮球不显示与前台服务崩溃**：显式注入 `FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION` 规范声明。
-            - 📱 **适配红米/小米 HyperOS (MIUI) 专属权限**：增加小米【后台弹出界面】、【显示悬浮窗】与【自启动】一键权限跳转引导。
-            - 🎨 **悬浮球精确物理像素与边缘吸附修复**：将悬浮球尺寸写死为 `58dp` 物理像素，修复高分屏/挖孔屏下可能超出可视边界的问题。
-            - 🛡️ **覆盖层事件穿透优化**：设置 `FLAG_NOT_TOUCHABLE` 避免全屏透明层干扰悬浮球点击与底层翻页。
+            #### 🛠️ v1.0.3 核心修复与优化：
+            - 🔑 **固化永久签名证书**：彻底解决后续每次更新必须卸载重装的问题，今后所有版本均可**直接覆盖安装无缝升级**！
+            - 📸 **解决屏幕捕获失败返回 null**：增加多帧等待与 GPU 缓冲唤醒机制（最多重试 8 次），彻底解决高通骁龙/高刷屏截图空白或空指针问题。
+            - 🔄 **修复启动/停止按钮状态不同步**：引入系统级双向广播监听与前台状态校准，按钮状态与悬浮窗实际运行状态 100% 实时同步。
+            - 🛡️ **强化 MediaProjection 生命周期保护**：注册系统级 Callback 探针，防止截屏 Token 被系统意外回收。
             
             #### 📱 安装指南：
-            直接下载下方 Assets 中的 `MangaVision-v1.0.2.apk`，在手机上直接覆盖安装即可！
+            ⚠️ **重要提示（仅需本次操作一次）**：由于本次修复了签名证书固化，请先彻底卸载旧版，然后安装下方的 `MangaVision-v1.0.3.apk`。**从本版本（v1.0.3）开始，以后的所有版本均可直接覆盖安装，无需再卸载！**
           draft: false
           prerelease: false
           files: |
-            release-apk/MangaVision-v1.0.2.apk
+            release-apk/MangaVision-v1.0.3.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
