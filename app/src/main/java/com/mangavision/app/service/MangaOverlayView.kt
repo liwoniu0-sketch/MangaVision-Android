@@ -22,7 +22,7 @@ class MangaOverlayView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private var bubbles: List<MangaBubble> = emptyList()
-    private var isShowingTranslation: Boolean = true
+    private var isShowingTranslation: Boolean = false
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#FFFDF7") // 漫画纸质米白色
@@ -41,22 +41,31 @@ class MangaOverlayView @JvmOverloads constructor(
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
-    var onOverlayClickListener: (() -> Unit)? = null
+    var onOverlayDismissListener: (() -> Unit)? = null
 
     fun setBubbles(list: List<MangaBubble>) {
         this.bubbles = list
-        this.isShowingTranslation = true
+        this.isShowingTranslation = list.isNotEmpty()
+        visibility = if (isShowingTranslation) View.VISIBLE else View.GONE
         invalidate()
     }
 
+    fun hasBubbles(): Boolean {
+        return bubbles.isNotEmpty() && isShowingTranslation
+    }
+
     fun toggleVisibility(): Boolean {
+        if (bubbles.isEmpty()) return false
         isShowingTranslation = !isShowingTranslation
+        visibility = if (isShowingTranslation) View.VISIBLE else View.GONE
         invalidate()
         return isShowingTranslation
     }
 
     fun clear() {
         this.bubbles = emptyList()
+        this.isShowingTranslation = false
+        visibility = View.GONE
         invalidate()
     }
 
@@ -103,7 +112,6 @@ class MangaOverlayView @JvmOverloads constructor(
         val availW = max(10f, rect.width() - padding * 2)
         val availH = max(10f, rect.height() - padding * 2)
 
-        // 动态计算适合的气泡字号
         var targetTextSize = 28f
         var layout: StaticLayout? = null
 
@@ -130,12 +138,5 @@ class MangaOverlayView @JvmOverloads constructor(
             layout.draw(canvas)
             canvas.restore()
         }
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_UP) {
-            onOverlayClickListener?.invoke()
-        }
-        return super.onTouchEvent(event)
     }
 }
