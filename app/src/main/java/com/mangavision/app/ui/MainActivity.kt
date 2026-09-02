@@ -115,27 +115,25 @@ class MainActivity : AppCompatActivity() {
         binding.etCustomOcrUrl.setText(appConfig.ocrCustomUrl)
         binding.etDeepseekKey.setText(appConfig.deepseekKey)
 
-        // 1. 字体大小调节 (0.6x ~ 1.6x)
-        val initialFontProgress = ((appConfig.fontSizeScale - 0.6f) / 1.0f * 100).toInt().coerceIn(0, 100)
-        binding.seekbarFontSize.progress = initialFontProgress
-        binding.tvFontSizeVal.text = "${(appConfig.fontSizeScale * 100).toInt()}%"
+        // 1. 字体大小调节 (50% 为 1.0x 标准基准值)
+        binding.seekbarFontSize.progress = appConfig.fontSizeProgress.coerceIn(0, 100)
+        updateFontSizeLabel(appConfig.fontSizeProgress)
         binding.seekbarFontSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val scale = 0.6f + (progress / 100f) * 1.0f
-                appConfig.fontSizeScale = scale
-                binding.tvFontSizeVal.text = "${(scale * 100).toInt()}%"
+                appConfig.fontSizeProgress = progress
+                updateFontSizeLabel(progress)
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
-        // 2. 背景不透明度调节 (0 ~ 100%)
-        binding.seekbarBgOpacity.progress = appConfig.bgOpacityPercent.coerceIn(0, 100)
-        binding.tvBgOpacityVal.text = "${appConfig.bgOpacityPercent}%"
+        // 2. 背景不透明度调节 (50% 为 85% 推荐纸质基准值)
+        binding.seekbarBgOpacity.progress = appConfig.bgOpacityProgress.coerceIn(0, 100)
+        updateBgOpacityLabel(appConfig.bgOpacityProgress)
         binding.seekbarBgOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                appConfig.bgOpacityPercent = progress
-                binding.tvBgOpacityVal.text = "$progress%"
+                appConfig.bgOpacityProgress = progress
+                updateBgOpacityLabel(progress)
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -161,6 +159,25 @@ class MainActivity : AppCompatActivity() {
             val effectiveModel = appConfig.getEffectiveGeminiModel()
             Toast.makeText(this, "配置与外观参数已保存！当前模型: $effectiveModel", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun updateFontSizeLabel(progress: Int) {
+        val scale = if (progress <= 50) {
+            0.4f + (progress / 50f) * 0.6f
+        } else {
+            1.0f + ((progress - 50) / 50f) * 0.8f
+        }
+        val pct = (scale * 100).toInt()
+        binding.tvFontSizeVal.text = if (progress == 50) "50% (标准 $pct%)" else "$progress% (缩放 $pct%)"
+    }
+
+    private fun updateBgOpacityLabel(progress: Int) {
+        val op = if (progress <= 50) {
+            ((progress / 50f) * 85f).toInt()
+        } else {
+            (85f + ((progress - 50) / 50f) * 15f).toInt()
+        }
+        binding.tvBgOpacityVal.text = if (progress == 50) "50% (标准 $op%)" else "$progress% (透明度 $op%)"
     }
 
     private fun saveUserConfig() {

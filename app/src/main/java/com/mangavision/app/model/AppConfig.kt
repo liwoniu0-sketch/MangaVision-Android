@@ -12,8 +12,8 @@ data class AppConfig(
     
     // Gemini 配置 (默认翻译模型: gemini-3.5-flash-lite)
     var geminiKeys: String = "",
-    var geminiModel: String = "gemini-3.5-flash-lite", // 默认基础翻译模型
-    var customGeminiModel: String = "", // 自定义输入模型名称
+    var geminiModel: String = "gemini-3.5-flash-lite",
+    var customGeminiModel: String = "",
     var geminiModelList: MutableList<String> = mutableListOf(
         "gemini-3.5-flash-lite",
         "gemini-2.5-flash",
@@ -41,10 +41,10 @@ data class AppConfig(
     var customOpenaiKey: String = "",
     var customOpenaiModel: String = "",
 
-    // 视觉与外观个性化调节
-    var fontSizeScale: Float = 1.0f, // 0.6x ~ 1.6x 字体大小倍率
+    // 视觉与外观个性化调节 (以 50% 为基准标准值)
+    var fontSizeProgress: Int = 50, // 0..100 (50 为 1.0x 标准基准值)
+    var bgOpacityProgress: Int = 50, // 0..100 (50 为 85% 推荐基准值)
     var textColorHex: String = "#0F172A", // 字体颜色 (默认深墨黑)
-    var bgOpacityPercent: Int = 92, // 背景框不透明度 (0% 完全透明 ~ 100% 纯白)
 
     var floatBubbleSizeDp: Int = 48
 ) {
@@ -55,6 +55,34 @@ data class AppConfig(
             geminiModel.trim()
         } else {
             "gemini-3.5-flash-lite"
+        }
+    }
+
+    /**
+     * 字体缩放比例：50% 对应 1.0x 基准值
+     * 0% 对应 0.4x (紧凑小字)
+     * 100% 对应 1.8x (清晰大字)
+     */
+    fun getEffectiveFontSizeScale(): Float {
+        val p = fontSizeProgress.coerceIn(0, 100)
+        return if (p <= 50) {
+            0.4f + (p / 50f) * 0.6f // 0 -> 0.4x, 50 -> 1.0x
+        } else {
+            1.0f + ((p - 50) / 50f) * 0.8f // 50 -> 1.0x, 100 -> 1.8x
+        }
+    }
+
+    /**
+     * 背景不透明度百分比：50% 对应 85% 推荐纸质基准值
+     * 0% 对应 0% (完全透明，无底色)
+     * 100% 对应 100% (纯白不透)
+     */
+    fun getEffectiveBgOpacityPercent(): Int {
+        val p = bgOpacityProgress.coerceIn(0, 100)
+        return if (p <= 50) {
+            ((p / 50f) * 85f).toInt() // 0 -> 0%, 50 -> 85%
+        } else {
+            (85f + ((p - 50) / 50f) * 15f).toInt() // 50 -> 85%, 100 -> 100%
         }
     }
 
@@ -70,7 +98,6 @@ data class AppConfig(
                     val cfg = Gson().fromJson(json, AppConfig::class.java)
                     if (cfg.geminiModel.isBlank()) cfg.geminiModel = "gemini-3.5-flash-lite"
                     if (cfg.textColorHex.isBlank()) cfg.textColorHex = "#0F172A"
-                    if (cfg.fontSizeScale <= 0.1f) cfg.fontSizeScale = 1.0f
                     cfg
                 } catch (e: Exception) {
                     AppConfig()
