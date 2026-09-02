@@ -8,8 +8,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -24,6 +24,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -49,8 +50,10 @@ import kotlin.math.abs
 
 class FloatingService : Service() {
 
+    private val TAG = "MangaVisionService"
     private lateinit var windowManager: WindowManager
     private var floatView: View? = null
+    private var floatLayoutParams: WindowManager.LayoutParams? = null
     private var overlayView: MangaOverlayView? = null
 
     private var mediaProjection: MediaProjection? = null
@@ -72,8 +75,8 @@ class FloatingService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
-        const val CHANNEL_ID = "MangaVisionForegroundServiceChannel"
-        const val NOTIFICATION_ID = 1001
+        const val CHANNEL_ID = "MangaVisionForegroundServiceChannel_v2"
+        const val NOTIFICATION_ID = 2002
 
         var isRunning = false
     }
@@ -83,13 +86,39 @@ class FloatingService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        Log.i(TAG, "FloatingService onCreate...")
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         updateScreenMetrics()
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, createNotification())
 
-        initFloatingBubble()
+        // 核心修复：Android 14 (API 34) / Android 15 / Android 16 必须显式指定 FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                if (Build.VERSION.SDK_INT >= 34) { // Android 14+ / Android 16
+                    startForeground(
+                        NOTIFICATION_ID,
+                        createNotification(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                    )
+                } else {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        createNotification(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+                    )
+                }
+            } else {
+                startForeground(NOTIFICATION_ID, createNotification())
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "startForeground error", e)
+            showToast("前台服务启动提示: ${e.message}")
+        }
+
+        // 1. 初始化全屏原位覆盖层
         initOverlayView()
+        // 2. 初始化可拖拽悬浮球
+        initFloatingBubble()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -97,140 +126,182 @@ class FloatingService : Service() {
         val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
 
         if (resultCode != 0 && resultData != null && mediaProjection == null) {
-            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
-            setupVirtualDisplay()
+            try {
+                val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
+                setupVirtualDisplay()
+                Log.i(TAG, "MediaProjection initialized successfully!")
+            } catch (e: Exception) {
+                Log.e(TAG, "MediaProjection initialization failed", e)
+                showToast("截屏服务绑定失败: ${e.message}")
+            }
         }
 
         return START_STICKY
     }
 
     private fun updateScreenMetrics() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val windowMetrics = windowManager.currentWindowMetrics
-            val bounds = windowMetrics.bounds
-            screenWidth = bounds.width()
-            screenHeight = bounds.height()
-            screenDensity = resources.configuration.densityDpi
-        } else {
-            val dm = DisplayMetrics()
-            @Suppress("DEPRECATION")
-            windowManager.defaultDisplay.getRealMetrics(dm)
-            screenWidth = dm.widthPixels
-            screenHeight = dm.heightPixels
-            screenDensity = dm.densityDpi
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val windowMetrics = windowManager.currentWindowMetrics
+                val bounds = windowMetrics.bounds
+                screenWidth = bounds.width()
+                screenHeight = bounds.height()
+                screenDensity = resources.configuration.densityDpi
+            } else {
+                val dm = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay.getRealMetrics(dm)
+                screenWidth = dm.widthPixels
+                screenHeight = dm.heightPixels
+                screenDensity = dm.densityDpi
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "getMetrics fallback", e)
         }
+        if (screenWidth <= 0) screenWidth = 1080
+        if (screenHeight <= 0) screenHeight = 2400
     }
 
     @SuppressLint("WrongConstant")
     private fun setupVirtualDisplay() {
-        imageReader?.close()
-        virtualDisplay?.release()
+        try {
+            imageReader?.close()
+            virtualDisplay?.release()
 
-        imageReader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
-        virtualDisplay = mediaProjection?.createVirtualDisplay(
-            "MangaVisionCapture",
-            screenWidth,
-            screenHeight,
-            screenDensity,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader?.surface,
-            null,
-            null
-        )
+            imageReader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
+            virtualDisplay = mediaProjection?.createVirtualDisplay(
+                "MangaVisionCapture",
+                screenWidth,
+                screenHeight,
+                screenDensity,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader?.surface,
+                null,
+                null
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "setupVirtualDisplay error", e)
+        }
     }
 
     private fun initFloatingBubble() {
-        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            layoutType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = screenWidth - 180
-            y = screenHeight / 3
-        }
-
-        floatView = LayoutInflater.from(this).inflate(R.layout.layout_floating_bubble, null)
-        windowManager.addView(floatView, params)
-
-        val bubbleRoot = floatView?.findViewById<View>(R.id.bubble_root)
-
-        var initialX = 0
-        var initialY = 0
-        var initialTouchX = 0f
-        var initialTouchY = 0f
-        var lastClickTime = 0L
-
-        bubbleRoot?.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    initialX = params.x
-                    initialY = params.y
-                    initialTouchX = event.rawX
-                    initialTouchY = event.rawY
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    params.x = initialX + (event.rawX - initialTouchX).toInt()
-                    params.y = initialY + (event.rawY - initialTouchY).toInt()
-                    windowManager.updateViewLayout(floatView, params)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    val dx = abs(event.rawX - initialTouchX)
-                    val dy = abs(event.rawY - initialTouchY)
-                    if (dx < 10 && dy < 10) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastClickTime < 300) {
-                            toggleTranslationView()
-                        } else {
-                            triggerScreenTranslation()
-                        }
-                        lastClickTime = now
-                    } else {
-                        params.x = if (params.x < screenWidth / 2) 20 else screenWidth - 180
-                        windowManager.updateViewLayout(floatView, params)
-                    }
-                    true
-                }
-                else -> false
+        try {
+            val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
             }
+
+            val density = resources.displayMetrics.density
+            val bubbleSizePx = (58 * density).toInt()
+
+            val params = WindowManager.LayoutParams(
+                bubbleSizePx,
+                bubbleSizePx,
+                layoutType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = screenWidth - bubbleSizePx - (16 * density).toInt()
+                y = screenHeight / 3
+            }
+            floatLayoutParams = params
+
+            floatView = LayoutInflater.from(this).inflate(R.layout.layout_floating_bubble, null)
+            windowManager.addView(floatView, params)
+            Log.i(TAG, "Floating bubble added to WindowManager at ($params.x, $params.y)")
+
+            val bubbleRoot = floatView?.findViewById<View>(R.id.bubble_root)
+
+            var initialX = 0
+            var initialY = 0
+            var initialTouchX = 0f
+            var initialTouchY = 0f
+            var lastClickTime = 0L
+
+            bubbleRoot?.setOnTouchListener { _, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialX = params.x
+                        initialY = params.y
+                        initialTouchX = event.rawX
+                        initialTouchY = event.rawY
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        params.x = initialX + (event.rawX - initialTouchX).toInt()
+                        params.y = initialY + (event.rawY - initialTouchY).toInt()
+                        try {
+                            windowManager.updateViewLayout(floatView, params)
+                        } catch (_: Exception) {}
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dx = abs(event.rawX - initialTouchX)
+                        val dy = abs(event.rawY - initialTouchY)
+                        if (dx < 12 && dy < 12) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastClickTime < 350) {
+                                // 双击：切换【原图/译图】
+                                toggleTranslationView()
+                            } else {
+                                // 单击：触发全屏瞬时汉化
+                                triggerScreenTranslation()
+                            }
+                            lastClickTime = now
+                        } else {
+                            // 边缘吸附
+                            val halfScreen = screenWidth / 2
+                            params.x = if (params.x < halfScreen) (12 * density).toInt() else screenWidth - bubbleSizePx - (12 * density).toInt()
+                            try {
+                                windowManager.updateViewLayout(floatView, params)
+                            } catch (_: Exception) {}
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "initFloatingBubble failed!", e)
+            showToast("添加悬浮球失败: ${e.message}\n请检查是否授予了【显示悬浮窗】与【后台弹出界面】权限！")
         }
     }
 
     private fun initOverlayView() {
-        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            layoutType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        )
-
-        overlayView = MangaOverlayView(this).apply {
-            onOverlayClickListener = {
-                val isShown = toggleVisibility()
-                showToast(if (isShown) "已显示汉化" else "已切换回原图")
+        try {
+            val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
             }
+
+            // 关键：FLAG_NOT_TOUCHABLE 确保平时完全穿透触摸，不干扰底层应用
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                layoutType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            )
+
+            overlayView = MangaOverlayView(this).apply {
+                onOverlayClickListener = {
+                    val isShown = toggleVisibility()
+                    showToast(if (isShown) "已显示汉化" else "已切换回原图")
+                }
+            }
+            windowManager.addView(overlayView, params)
+        } catch (e: Exception) {
+            Log.e(TAG, "initOverlayView failed", e)
         }
-        windowManager.addView(overlayView, params)
     }
 
     private fun toggleTranslationView() {
@@ -255,7 +326,7 @@ class FloatingService : Service() {
             try {
                 val bitmap = captureScreenBitmap()
                 if (bitmap == null) {
-                    showToast("截屏失败，请检查截屏授权")
+                    showToast("屏幕捕获失败，请确认已授予录屏权限并在主界面重新启动")
                     setBubbleLoading(false)
                     isTranslating = false
                     return@launch
@@ -271,7 +342,7 @@ class FloatingService : Service() {
                     val usedModel = config.getEffectiveGeminiModel()
                     showToast("✨ 汉化完成 (共 ${bubbles.size} 处气泡 | 模型: $usedModel)")
                 } else {
-                    showToast("未检测到有效对白文字")
+                    showToast("未在画面中检测到有效对白")
                 }
             } catch (e: Exception) {
                 showToast("翻译出错: ${e.message}")
@@ -282,12 +353,6 @@ class FloatingService : Service() {
         }
     }
 
-    /**
-     * 流水线架构：
-     * 1. 纯第三方免费 OCR 服务提取文字与气泡坐标（非 AI，零 Token 消耗）；
-     * 2. 使用生效模型（默认 gemini-3.5-flash-lite 或用户自定义模型）进行地道汉化；
-     * 3. 失败时自动降级至 Google Free / 微软免费翻译通道。
-     */
     private suspend fun processTranslationPipeline(bitmap: Bitmap, config: AppConfig): List<MangaBubble> = withContext(Dispatchers.IO) {
         val targetModel = config.getEffectiveGeminiModel()
 
@@ -391,11 +456,13 @@ class FloatingService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val serviceChannel = NotificationChannel(
                 CHANNEL_ID,
-                "MangaVision 悬浮服务通道",
-                NotificationManager.IMPORTANCE_LOW
-            )
+                "MangaVision 悬浮服务常驻通道",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "保持屏幕汉化悬浮球常驻运行"
+            }
             val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(serviceChannel)
+            manager?.createNotificationChannel(serviceChannel)
         }
     }
 
@@ -410,6 +477,8 @@ class FloatingService : Service() {
             .setContentTitle(getString(R.string.service_notification_title))
             .setContentText(getString(R.string.service_notification_desc))
             .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOngoing(true)
             .setContentIntent(pendingIntent)
             .build()
     }
@@ -417,10 +486,14 @@ class FloatingService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
-        if (floatView != null) windowManager.removeView(floatView)
-        if (overlayView != null) windowManager.removeView(overlayView)
-        virtualDisplay?.release()
-        imageReader?.close()
-        mediaProjection?.stop()
+        try {
+            if (floatView != null) windowManager.removeView(floatView)
+            if (overlayView != null) windowManager.removeView(overlayView)
+            virtualDisplay?.release()
+            imageReader?.close()
+            mediaProjection?.stop()
+        } catch (e: Exception) {
+            Log.e(TAG, "onDestroy error", e)
+        }
     }
 }

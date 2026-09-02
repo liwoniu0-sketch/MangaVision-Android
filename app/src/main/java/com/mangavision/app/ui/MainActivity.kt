@@ -1,6 +1,7 @@
 package com.mangavision.app.ui
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -24,6 +26,7 @@ import com.mangavision.app.service.FloatingService
 
 class MainActivity : AppCompatActivity() {
 
+    private val TAG = "MangaVisionMain"
     private lateinit var binding: ActivityMainBinding
     private lateinit var appConfig: AppConfig
 
@@ -31,9 +34,9 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) {
         if (checkOverlayPermission()) {
-            Toast.makeText(this, "悬浮窗权限已获取！", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "悬浮窗权限已成功获取！", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "需要悬浮窗权限方可展示汉化气泡与悬浮球", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "提示：红米/小米手机请务必在权限管理中开启【显示悬浮窗】与【后台弹出界面】！", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -41,9 +44,10 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
+            Log.i(TAG, "MediaProjection permission granted, starting FloatingService...")
             startFloatingService(result.resultCode, result.data!!)
         } else {
-            Toast.makeText(this, "需要屏幕捕获权限以获取漫画画面", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "需要授予屏幕截取权限方可识别漫画画面！", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -94,7 +98,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnSaveConfig.setOnClickListener {
             saveUserConfig()
             val effectiveModel = appConfig.getEffectiveGeminiModel()
-            Toast.makeText(this, "配置已保存！生效模型: $effectiveModel", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "配置已保存！当前生效翻译模型: $effectiveModel", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -129,18 +133,43 @@ class MainActivity : AppCompatActivity() {
 
         if (!checkOverlayPermission()) {
             Toast.makeText(this, "请先授予 MangaVision 悬浮窗显示权限", Toast.LENGTH_LONG).show()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-                overlayPermissionLauncher.launch(intent)
-            }
+            openOverlayPermissionSetting()
             return
         }
 
-        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+        // 申请录屏与屏幕捕获授权
+        try {
+            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+        } catch (e: Exception) {
+            Log.e(TAG, "createScreenCaptureIntent failed", e)
+            Toast.makeText(this, "启动截屏授权失败: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openOverlayPermissionSetting() {
+        // 优先适配小米 / 红米 HyperOS (MIUI) 权限页面
+        try {
+            val miuiIntent = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                putExtra("extra_pkgname", packageName)
+            }
+            overlayPermissionLauncher.launch(miuiIntent)
+            return
+        } catch (_: Exception) {}
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            overlayPermissionLauncher.launch(intent)
+        } else {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            overlayPermissionLauncher.launch(intent)
+        }
     }
 
     private fun startFloatingService(resultCode: Int, data: Intent) {
@@ -148,13 +177,18 @@ class MainActivity : AppCompatActivity() {
             putExtra(FloatingService.EXTRA_RESULT_CODE, resultCode)
             putExtra(FloatingService.EXTRA_RESULT_DATA, data)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent)
-        } else {
-            startService(serviceIntent)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+            Toast.makeText(this, "🎉 悬浮汉化球已在屏幕右侧就绪！\n（若未出现，请检查红米手机【后台弹出界面】权限）", Toast.LENGTH_LONG).show()
+            updateServiceButtonState()
+        } catch (e: Exception) {
+            Log.e(TAG, "startFloatingService failed", e)
+            Toast.makeText(this, "服务启动失败: ${e.message}", Toast.LENGTH_LONG).show()
         }
-        Toast.makeText(this, "悬浮球已就绪，点击即可汉化当前屏幕！", Toast.LENGTH_LONG).show()
-        updateServiceButtonState()
     }
 
     private fun stopFloatingService() {

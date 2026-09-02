@@ -7,9 +7,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:targetApi="34" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- 小米 / 红米 HyperOS (MIUI) 后台弹出与保活兼容声明 -->
+    <uses-permission android:name="com.miui.securitycenter.permission.PERMISSION_AUTO_START" />
 
     <application
         android:allowBackup="true"
@@ -32,7 +35,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 屏幕截图与悬浮球前台服务 -->
+        <!-- 屏幕截图与悬浮球前台服务 (显式声明 mediaProjection) -->
         <service
             android:name=".service.FloatingService"
             android:exported="false"

@@ -19,7 +19,7 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="20dp">
+            android:layout_marginBottom="16dp">
 
             <ImageView
                 android:layout_width="44dp"
@@ -45,11 +45,46 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="第三方免费OCR + 自定义AI汉化 v1.0.1"
+                    android:text="Android 14/15/16 + HyperOS 专属优化 v1.0.2"
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
+
+        <!-- 红米/小米 HyperOS 专属权限提示卡片 -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:cardBackgroundColor="#1E1B4B"
+            app:cardCornerRadius="16dp"
+            app:strokeColor="#6366F1"
+            app:strokeWidth="1dp"
+            android:layout_marginBottom="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="⚠️ 小米 / 红米 HyperOS 必看设置提示"
+                    android:textColor="#A5B4FC"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="红米手机在开启悬浮窗后，还必须在【权限管理】中开启【后台弹出界面】和【显示悬浮窗】，否则悬浮球会被系统静默拦截！"
+                    android:textColor="#E0E7FF"
+                    android:textSize="12sp"
+                    android:lineSpacingExtra="2dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
         <!-- 核心服务控制卡片 -->
         <com.google.android.material.card.MaterialCardView
@@ -79,7 +114,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="开启后在任何漫画App中点击悬浮球一键无感截屏并原位覆盖汉化"
+                    android:text="启动后屏幕右侧将常驻悬浮球，支持拖动、单击汉化、双击切换原图/译图"
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
 
@@ -223,7 +258,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="OCR 阶段完全使用第三方免费基础设施（内置 5 组免费轮询 Key 与 Google/Edge 机器翻译保底），不消耗 AI 视觉 Token"
+                    android:text="OCR 阶段完全由第三方免费服务提取文字与坐标，不消耗 AI 图像 Token"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 

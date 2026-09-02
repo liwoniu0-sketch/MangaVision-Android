@@ -38,37 +38,37 @@ jobs:
       - name: Rename and Prepare APK Artifact
         run: |
           mkdir -p release-apk
-          cp app/build/outputs/apk/release/*.apk release-apk/MangaVision-v1.0.1.apk
+          cp app/build/outputs/apk/release/*.apk release-apk/MangaVision-v1.0.2.apk
           echo "APK successfully built and ready for release."
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MangaVision-v1.0.1-APK
-          path: release-apk/MangaVision-v1.0.1.apk
+          name: MangaVision-v1.0.2-APK
+          path: release-apk/MangaVision-v1.0.2.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         with:
-          tag_name: v1.0.1
-          name: "🏮 MangaVision Android v1.0.1 正式发布"
+          tag_name: v1.0.2
+          name: "🏮 MangaVision Android v1.0.2 修复发布"
           body: |
-            ### 🏮 MangaVision 漫画视觉汉化 (Android 原生应用 v1.0.1)
+            ### 🏮 MangaVision 漫画视觉汉化 (Android 原生应用 v1.0.2)
             
-            > **专为生肉漫画与外语屏幕打造的原生无感视觉汉化神器**
+            > **专为红米/小米 HyperOS 与 Android 14/15/16 深度适配与修复版**
             
-            #### ✨ v1.0.1 核心更新：
-            - 🧠 **自定义翻译模型支持**：支持用户在界面自由输入任意模型名称，默认基础翻译模型设为 `gemini-3.5-flash-lite`！
-            - 🛡️ **纯第三方免费 OCR 服务**：OCR 阶段完全由第三方免费服务基础设施处理，不消耗 AI 图像 Token，内置多组免费 Key 轮询与自定义第三方 OCR 端点支持。
-            - 🚀 **流水线重构优化**：第三方免费 OCR 提取坐标与文本 ➔ `gemini-3.5-flash-lite`（或自定义模型）破审查专家级汉化 ➔ Google/微软免费 NMT 机器翻译兜底。
-            - 🎨 **原位自适应气泡渲染**：支持单/双击切换【译图 / 原图】，触摸无阻碍穿透翻页。
+            #### 🛠️ v1.0.2 核心修复与优化：
+            - 🚀 **修复 Android 14/15/16 (API 34+) 悬浮球不显示与前台服务崩溃**：显式注入 `FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION` 规范声明。
+            - 📱 **适配红米/小米 HyperOS (MIUI) 专属权限**：增加小米【后台弹出界面】、【显示悬浮窗】与【自启动】一键权限跳转引导。
+            - 🎨 **悬浮球精确物理像素与边缘吸附修复**：将悬浮球尺寸写死为 `58dp` 物理像素，修复高分屏/挖孔屏下可能超出可视边界的问题。
+            - 🛡️ **覆盖层事件穿透优化**：设置 `FLAG_NOT_TOUCHABLE` 避免全屏透明层干扰悬浮球点击与底层翻页。
             
             #### 📱 安装指南：
-            直接下载下方 Assets 中的 `MangaVision-v1.0.1.apk`，在 Android 手机上直接点击安装即可使用！
+            直接下载下方 Assets 中的 `MangaVision-v1.0.2.apk`，在手机上直接覆盖安装即可！
           draft: false
           prerelease: false
           files: |
-            release-apk/MangaVision-v1.0.1.apk
+            release-apk/MangaVision-v1.0.2.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
