@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">MangaVision 漫画视觉汉化</string>
+    <string name="service_notification_title">MangaVision 屏幕汉化服务正在运行</string>
+    <string name="service_notification_desc">点击全局悬浮球即可瞬时汉化当前屏幕</string>
+</resources>

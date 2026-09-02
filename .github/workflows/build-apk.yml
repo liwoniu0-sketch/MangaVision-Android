@@ -1,0 +1,72 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build MangaVision APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Build Release APK
+        run: |
+          gradle assembleRelease --stacktrace
+
+      - name: Rename and Prepare APK Artifact
+        run: |
+          mkdir -p release-apk
+          cp app/build/outputs/apk/release/*.apk release-apk/MangaVision-v1.0.0.apk
+          echo "APK successfully built and ready for release."
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MangaVision-v1.0.0-APK
+          path: release-apk/MangaVision-v1.0.0.apk
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        with:
+          tag_name: v1.0.0
+          name: "🏮 MangaVision Android v1.0.0 正式发布"
+          body: |
+            ### 🏮 MangaVision 漫画视觉汉化 (Android 原生应用)
+            
+            > **专为生肉漫画与外语图片打造的屏幕原位视觉汉化神器**
+            
+            #### ✨ 本版本核心特性：
+            - 🚀 **0ms 无感屏幕截取**：基于 Android 原生 `MediaProjection`，无快门声、无快照闪烁、后台极速取图。
+            - 🧠 **Gemini 视觉多模态直连**：默认预设 `gemini-2.0-flash-lite` 极速轻量模型，支持多 Key 轮询与反审查汉化组专家 Prompt。
+            - 🛡️ **免费 OCR 多引擎容灾**：内置 OCR.space 多组备用 Key + Google Free / 微软 Edge 免费机器翻译三重保底。
+            - 🎨 **屏幕原位气泡遮罩覆盖**：自动换算绝对物理分辨率，自适应圆角与文字排版，支持点击穿透与双击原图/译图无缝切换。
+            
+            #### 📱 安装指南：
+            直接下载下方 Assets 中的 `MangaVision-v1.0.0.apk`，在 Android 手机上直接点击安装即可使用！
+          draft: false
+          prerelease: false
+          files: |
+            release-apk/MangaVision-v1.0.0.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
