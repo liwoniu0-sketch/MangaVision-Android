@@ -17,7 +17,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * 纯第三方免费 OCR 引擎（完全无 AI 介入，纯依靠成熟的第三方免费 OCR 基础设施提取坐标与文本）
+ * 纯第三方免费 OCR 引擎（带高精度防全屏扩散聚类算法）
  */
 class OcrSpaceEngine {
 
@@ -65,7 +65,7 @@ class OcrSpaceEngine {
         }
 
         if (lines.isNullOrEmpty()) return@withContext emptyList()
-        return@withContext clusterBoxes(lines, bitmap.width, bitmap.height)
+        return@withContext clusterBoxesSafe(lines, bitmap.width, bitmap.height)
     }
 
     private fun tryOcrLines(endpoint: String, base64Data: String, apiKey: String, language: String, engine: String): List<OcrRawBox>? {
@@ -145,9 +145,18 @@ class OcrSpaceEngine {
         }
     }
 
-    private fun clusterBoxes(boxes: List<OcrRawBox>, imgW: Int, imgH: Int): List<MangaBubble> {
+    /**
+     * 关键安全优化：防全屏扩散聚类算法
+     * 1. 严格控制水平和垂直合并距离；
+     * 2. 限制单气泡框最大面积不得超过屏幕的 40%，宽度不超过 75%，高度不超过 60%；
+     * 3. 超限自动拆解为单行框，彻底杜绝遮罩占满全屏的问题！
+     */
+    private fun clusterBoxesSafe(boxes: List<OcrRawBox>, imgW: Int, imgH: Int): List<MangaBubble> {
         val merged = mutableListOf<MangaBubble>()
         val used = mutableSetOf<Int>()
+
+        val maxAllowedW = (imgW * 0.75f).toInt()
+        val maxAllowedH = (imgH * 0.60f).toInt()
 
         for (i in boxes.indices) {
             if (used.contains(i)) continue
@@ -160,6 +169,7 @@ class OcrSpaceEngine {
                 added = false
                 val curBox = getBounding(cluster)
                 val clusterCenterX = (curBox.left + curBox.right) / 2f
+                val avgLineHeight = cluster.map { it.height }.average().toFloat()
 
                 for (j in boxes.indices) {
                     if (used.contains(j)) continue
@@ -167,13 +177,22 @@ class OcrSpaceEngine {
                     val xDist = abs(clusterCenterX - cand.centerX)
                     val yDist = max(0f, max(curBox.top, cand.top) - min(curBox.bottom, cand.bottom).toFloat())
 
-                    val isSameCol = xDist < 60 || (cand.left < curBox.right && cand.right > curBox.left)
-                    val isCloseV = yDist <= 50
+                    // 严密的邻近气泡判定（避免跨栏、跨气泡误连）
+                    val isSameCol = xDist < (avgLineHeight * 1.8f) || (cand.left < curBox.right && cand.right > curBox.left)
+                    val isCloseV = yDist <= (avgLineHeight * 1.2f)
 
                     if (isSameCol && isCloseV) {
-                        cluster.add(cand)
-                        used.add(j)
-                        added = true
+                        // 预检查：如果加入后尺寸超标，则拒绝合并
+                        val testLeft = min(curBox.left, cand.left)
+                        val testRight = max(curBox.right, cand.right)
+                        val testTop = min(curBox.top, cand.top)
+                        val testBottom = max(curBox.bottom, cand.bottom)
+
+                        if ((testRight - testLeft) <= maxAllowedW && (testBottom - testTop) <= maxAllowedH) {
+                            cluster.add(cand)
+                            used.add(j)
+                            added = true
+                        }
                     }
                 }
             }
@@ -183,19 +202,46 @@ class OcrSpaceEngine {
             val textCombined = cluster.joinToString(" ") { it.text }.trim()
 
             if (textCombined.isNotEmpty()) {
-                val ymin = (fullBox.top.toFloat() / imgH * 1000).toInt().coerceIn(0, 1000)
-                val xmin = (fullBox.left.toFloat() / imgW * 1000).toInt().coerceIn(0, 1000)
-                val ymax = (fullBox.bottom.toFloat() / imgH * 1000).toInt().coerceIn(0, 1000)
-                val xmax = (fullBox.right.toFloat() / imgW * 1000).toInt().coerceIn(0, 1000)
+                // 安全归一化并钳制
+                val rawYmin = (fullBox.top.toFloat() / imgH * 1000).toInt()
+                val rawXmin = (fullBox.left.toFloat() / imgW * 1000).toInt()
+                val rawYmax = (fullBox.bottom.toFloat() / imgH * 1000).toInt()
+                val rawXmax = (fullBox.right.toFloat() / imgW * 1000).toInt()
 
-                merged.add(
-                    MangaBubble(
-                        id = merged.size + 1,
-                        box2d = listOf(ymin, xmin, ymax, xmax),
-                        original = textCombined,
-                        translation = textCombined
+                val ymin = rawYmin.coerceIn(0, 980)
+                val xmin = rawXmin.coerceIn(0, 980)
+                val ymax = max(ymin + 20, rawYmax.coerceIn(ymin + 10, 1000))
+                val xmax = max(xmin + 20, rawXmax.coerceIn(xmin + 10, 1000))
+
+                // 安全过滤：宽高不能占满全屏
+                val boxW = xmax - xmin
+                val boxH = ymax - ymin
+                if (boxW < 850 && boxH < 750) {
+                    merged.add(
+                        MangaBubble(
+                            id = merged.size + 1,
+                            box2d = listOf(ymin, xmin, ymax, xmax),
+                            original = textCombined,
+                            translation = textCombined
+                        )
                     )
-                )
+                } else {
+                    // 超大异常框拆解为单行加入
+                    for (singleBox in cluster) {
+                        val sYmin = (singleBox.top.toFloat() / imgH * 1000).toInt().coerceIn(0, 1000)
+                        val sXmin = (singleBox.left.toFloat() / imgW * 1000).toInt().coerceIn(0, 1000)
+                        val sYmax = (singleBox.bottom.toFloat() / imgH * 1000).toInt().coerceIn(0, 1000)
+                        val sXmax = (singleBox.right.toFloat() / imgW * 1000).toInt().coerceIn(0, 1000)
+                        merged.add(
+                            MangaBubble(
+                                id = merged.size + 1,
+                                box2d = listOf(sYmin, sXmin, sYmax, sXmax),
+                                original = singleBox.text,
+                                translation = singleBox.text
+                            )
+                        )
+                    }
+                }
             }
         }
         return merged

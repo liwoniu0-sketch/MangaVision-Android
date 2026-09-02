@@ -76,7 +76,6 @@ class FloatingService : Service() {
     private val screenLockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                // 熄屏时自动清空屏幕浮层文字，避免亮屏或切软件后残留
                 overlayView?.clear()
             }
         }
@@ -85,8 +84,8 @@ class FloatingService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
-        const val CHANNEL_ID = "MangaVisionForegroundServiceChannel_v4"
-        const val NOTIFICATION_ID = 4004
+        const val CHANNEL_ID = "MangaVisionForegroundServiceChannel_v5"
+        const val NOTIFICATION_ID = 5005
 
         const val ACTION_SERVICE_STARTED = "com.mangavision.app.ACTION_SERVICE_STARTED"
         const val ACTION_SERVICE_STOPPED = "com.mangavision.app.ACTION_SERVICE_STOPPED"
@@ -267,21 +266,21 @@ class FloatingService : Service() {
 
                         if (dx < 12 && dy < 12) {
                             if (pressDuration > 600) {
-                                // 长按：强制一键清屏并震动
+                                // 长按强制清屏
                                 overlayView?.clear()
                                 vibrateShort()
                                 showToast("🧹 已清除屏幕汉化")
                             } else {
                                 val now = System.currentTimeMillis()
                                 if (now - lastClickTime < 350) {
-                                    // 双击：强制重新汉化当前屏幕
+                                    // 双击强制重译
                                     triggerScreenTranslation(forceRefresh = true)
                                 } else {
-                                    // 单击逻辑：如果屏幕已有汉化，单击直接清空；若无汉化，单击启动汉化
+                                    // 单击：有文字则隐藏，无文字则翻译
                                     if (overlayView?.hasBubbles() == true) {
                                         overlayView?.clear()
                                         vibrateShort()
-                                        showToast("已隐藏汉化 (再次点击即可翻译新画面)")
+                                        showToast("已隐藏汉化 (点悬浮球可翻译新画面)")
                                     } else {
                                         triggerScreenTranslation(forceRefresh = false)
                                     }
@@ -333,12 +332,6 @@ class FloatingService : Service() {
         }
     }
 
-    /**
-     * 核心流程优化：
-     * 1. 触发瞬间【0ms 绝对清空旧浮层】，露出纯净生肉底图；
-     * 2. 截取当前干净屏幕，杜绝“旧翻译被重复截入”与“新旧译文重叠”；
-     * 3. 渲染全新结果。
-     */
     private fun triggerScreenTranslation(forceRefresh: Boolean = false) {
         if (isTranslating) {
             showToast("正在汉化中，请稍候...")
@@ -349,15 +342,12 @@ class FloatingService : Service() {
         setBubbleLoading(true)
         isTranslating = true
 
-        // 关键步骤 1：先瞬间清除上一次残留的所有文字，防止截入旧翻译并防止画面重叠！
+        // 0ms 清除旧图层防自截与重叠
         overlayView?.clear()
 
         serviceScope.launch {
             try {
-                // 等待 40ms 让屏幕完全露出干净底图
                 delay(40)
-
-                // 关键步骤 2：截取屏幕生肉纯净图像
                 val bitmap = captureScreenBitmap()
                 if (bitmap == null) {
                     showToast("截屏中，请在主界面重新点击【启动服务】授权")
@@ -370,13 +360,13 @@ class FloatingService : Service() {
                 val bubbles = processTranslationPipeline(bitmap, config)
 
                 if (bubbles.isNotEmpty()) {
-                    // 关键步骤 3：只渲染最新的气泡列表
-                    overlayView?.setBubbles(bubbles)
+                    // 应用用户自定义视觉外观 (文字大小/颜色/透明度)
+                    overlayView?.setBubbles(bubbles, config)
                     vibrateShort()
                     val usedModel = config.getEffectiveGeminiModel()
-                    showToast("✨ 汉化完成 (共 ${bubbles.size} 处气泡 | 单击悬浮球可随时隐藏)")
+                    showToast("✨ 汉化完成 (共 ${bubbles.size} 处气泡 | 单击悬浮球随时隐藏)")
                 } else {
-                    showToast("未检测到有效对白文字 (可翻页后再次点击)")
+                    showToast("未检测到有效对白文字")
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Translation error", e)
@@ -388,10 +378,13 @@ class FloatingService : Service() {
         }
     }
 
+    /**
+     * 增强型流水线：带漏译自动二次补漏机制
+     */
     private suspend fun processTranslationPipeline(bitmap: Bitmap, config: AppConfig): List<MangaBubble> = withContext(Dispatchers.IO) {
         val targetModel = config.getEffectiveGeminiModel()
 
-        // 步骤 1：第三方免费 OCR 提取气泡与原文
+        // 步骤 1：第三方免费 OCR 提取气泡与原文 (带防全屏扩散聚类)
         val ocrBoxes = ocrEngine.recognizeBoxes(
             bitmap = bitmap,
             keyList = config.ocrApiKeyList,
@@ -401,31 +394,48 @@ class FloatingService : Service() {
 
         // 步骤 2：对白汉化流转
         if (ocrBoxes.isNotEmpty()) {
+            var translatedList: List<MangaBubble> = emptyList()
+
             if (config.geminiKeys.isNotBlank()) {
                 try {
-                    val translated = geminiEngine.translateBubbleTexts(
+                    translatedList = geminiEngine.translateBubbleTexts(
                         bubbles = ocrBoxes,
                         rawKeys = config.geminiKeys,
                         model = targetModel,
                         targetLang = config.targetLang,
                         sourceLang = config.sourceLang
                     )
-                    if (translated.isNotEmpty()) return@withContext translated
                 } catch (_: Exception) {}
             }
 
-            if (config.deepseekKey.isNotBlank()) {
+            if (translatedList.isEmpty() && config.deepseekKey.isNotBlank()) {
                 try {
-                    val dsTranslated = fallbackEngine.translateWithDeepSeek(ocrBoxes, config.deepseekKey, config.targetLang)
-                    if (dsTranslated.isNotEmpty()) return@withContext dsTranslated
+                    translatedList = fallbackEngine.translateWithDeepSeek(ocrBoxes, config.deepseekKey, config.targetLang)
                 } catch (_: Exception) {}
             }
 
-            // 保底：谷歌/微软免费机器翻译
-            return@withContext fallbackEngine.translateWithGoogleFree(ocrBoxes, config.targetLang)
+            if (translatedList.isEmpty()) {
+                translatedList = fallbackEngine.translateWithGoogleFree(ocrBoxes, config.targetLang)
+            }
+
+            // 关键补漏逻辑：扫描是否有单项遗漏未翻译，自动调用机器翻译逐一补全
+            val missingItems = translatedList.filter { it.translation.isNullOrBlank() || it.translation == it.original }
+            if (missingItems.isNotEmpty()) {
+                try {
+                    val patchedItems = fallbackEngine.translateWithGoogleFree(missingItems, config.targetLang)
+                    val patchMap = patchedItems.associate { it.id to it.translation }
+                    translatedList = translatedList.map { b ->
+                        if (patchMap.containsKey(b.id) && !patchMap[b.id].isNullOrBlank()) {
+                            b.copy(translation = patchMap[b.id]!!)
+                        } else b
+                    }
+                } catch (_: Exception) {}
+            }
+
+            return@withContext translatedList
         }
 
-        // 兜底模式：如果第三方 OCR 未能检测到文字，尝试使用 Gemini 视觉多模态直连全页扫描
+        // 兜底模式：Gemini 视觉多模态直连全页扫描
         if (config.geminiKeys.isNotBlank()) {
             try {
                 return@withContext geminiEngine.translateScreenImage(

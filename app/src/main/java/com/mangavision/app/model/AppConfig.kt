@@ -22,8 +22,8 @@ data class AppConfig(
         "gemini-1.5-flash"
     ),
 
-    // 第三方免费 OCR 服务配置 (纯第三方免费服务，非AI)
-    var ocrService: String = "ocr_space_free", // "ocr_space_free" | "free_ocr_node2" | "free_ocr_custom"
+    // 第三方免费 OCR 服务配置
+    var ocrService: String = "ocr_space_free",
     var ocrCustomUrl: String = "",
     var ocrApiKeyList: MutableList<String> = mutableListOf(
         "K88888888888957",
@@ -35,15 +35,19 @@ data class AppConfig(
     var sourceLang: String = "jpn", // "jpn" | "eng" | "kor" | "chs"
     var targetLang: String = "zh-CN", // "zh-CN" | "zh-TW"
 
-    // 自定义 OpenAI / 兼容模型配置
+    // 备用引擎
     var deepseekKey: String = "",
     var customOpenaiUrl: String = "https://api.openai.com/v1",
     var customOpenaiKey: String = "",
     var customOpenaiModel: String = "",
 
+    // 视觉与外观个性化调节
+    var fontSizeScale: Float = 1.0f, // 0.6x ~ 1.6x 字体大小倍率
+    var textColorHex: String = "#0F172A", // 字体颜色 (默认深墨黑)
+    var bgOpacityPercent: Int = 92, // 背景框不透明度 (0% 完全透明 ~ 100% 纯白)
+
     var floatBubbleSizeDp: Int = 48
 ) {
-    // 获取最终生效的 Gemini 模型名称（优先使用自定义输入的模型名）
     fun getEffectiveGeminiModel(): String {
         return if (customGeminiModel.isNotBlank()) {
             customGeminiModel.trim()
@@ -65,6 +69,8 @@ data class AppConfig(
                 try {
                     val cfg = Gson().fromJson(json, AppConfig::class.java)
                     if (cfg.geminiModel.isBlank()) cfg.geminiModel = "gemini-3.5-flash-lite"
+                    if (cfg.textColorHex.isBlank()) cfg.textColorHex = "#0F172A"
+                    if (cfg.fontSizeScale <= 0.1f) cfg.fontSizeScale = 1.0f
                     cfg
                 } catch (e: Exception) {
                     AppConfig()

@@ -10,8 +10,8 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.AttributeSet
-import android.view.MotionEvent
 import android.view.View
+import com.mangavision.app.model.AppConfig
 import com.mangavision.app.model.MangaBubble
 import kotlin.math.max
 
@@ -24,14 +24,19 @@ class MangaOverlayView @JvmOverloads constructor(
     private var bubbles: List<MangaBubble> = emptyList()
     private var isShowingTranslation: Boolean = false
 
+    // 自定义外观参数
+    private var fontSizeScale: Float = 1.0f
+    private var textColor: Int = Color.parseColor("#0F172A")
+    private var bgOpacityPercent: Int = 92
+
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FFFDF7") // 漫画纸质米白色
+        color = Color.parseColor("#FFFDF7") // 漫画纸质米白
         style = Paint.Style.FILL
         setShadowLayer(6f, 0f, 2f, Color.parseColor("#40000000"))
     }
 
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#E2E8F0")
+        color = Color.parseColor("#CBD5E1")
         style = Paint.Style.STROKE
         strokeWidth = 2f
     }
@@ -41,9 +46,29 @@ class MangaOverlayView @JvmOverloads constructor(
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
-    var onOverlayDismissListener: (() -> Unit)? = null
+    fun applyStyleConfig(config: AppConfig) {
+        this.fontSizeScale = config.fontSizeScale.coerceIn(0.5f, 2.0f)
+        this.bgOpacityPercent = config.bgOpacityPercent.coerceIn(0, 100)
 
-    fun setBubbles(list: List<MangaBubble>) {
+        try {
+            this.textColor = Color.parseColor(config.textColorHex)
+        } catch (_: Exception) {
+            this.textColor = Color.parseColor("#0F172A")
+        }
+
+        // 应用颜色与透明度
+        textPaint.color = this.textColor
+        val baseAlpha = (this.bgOpacityPercent / 100f * 255).toInt()
+        bgPaint.alpha = baseAlpha
+        borderPaint.alpha = minOf(255, (baseAlpha * 1.1f).toInt())
+
+        invalidate()
+    }
+
+    fun setBubbles(list: List<MangaBubble>, config: AppConfig? = null) {
+        if (config != null) {
+            applyStyleConfig(config)
+        }
         this.bubbles = list
         this.isShowingTranslation = list.isNotEmpty()
         visibility = if (isShowingTranslation) View.VISIBLE else View.GONE
@@ -92,12 +117,17 @@ class MangaOverlayView @JvmOverloads constructor(
             val rectW = max(20f, right - left)
             val rectH = max(20f, bottom - top)
 
+            // 安全防护：单个框绝不能超出屏幕 85% 宽高
+            if (rectW > screenW * 0.88f && rectH > screenH * 0.75f) continue
+
             val rectF = RectF(left, top, right, bottom)
             val cornerRadius = minOf(16f, rectW / 4f, rectH / 4f)
 
-            // 1. 绘制气泡背景遮罩
-            canvas.drawRoundRect(rectF, cornerRadius, cornerRadius, bgPaint)
-            canvas.drawRoundRect(rectF, cornerRadius, cornerRadius, borderPaint)
+            // 1. 绘制气泡背景遮罩（如果透明度 > 0）
+            if (bgOpacityPercent > 0) {
+                canvas.drawRoundRect(rectF, cornerRadius, cornerRadius, bgPaint)
+                canvas.drawRoundRect(rectF, cornerRadius, cornerRadius, borderPaint)
+            }
 
             // 2. 绘制自适应折行文字
             val text = bubble.translation
@@ -108,14 +138,15 @@ class MangaOverlayView @JvmOverloads constructor(
     }
 
     private fun drawFittedText(canvas: Canvas, text: String, rect: RectF) {
-        val padding = 8f
+        val padding = 6f
         val availW = max(10f, rect.width() - padding * 2)
         val availH = max(10f, rect.height() - padding * 2)
 
-        var targetTextSize = 28f
+        // 依据用户设置的 fontSizeScale 动态调整基础字号
+        var targetTextSize = 28f * fontSizeScale
         var layout: StaticLayout? = null
 
-        while (targetTextSize >= 12f) {
+        while (targetTextSize >= 10f) {
             textPaint.textSize = targetTextSize
             layout = StaticLayout.Builder.obtain(text, 0, text.length, textPaint, availW.toInt())
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
@@ -126,7 +157,7 @@ class MangaOverlayView @JvmOverloads constructor(
             if (layout.height <= availH) {
                 break
             }
-            targetTextSize -= 2f
+            targetTextSize -= 1.5f
         }
 
         if (layout != null) {

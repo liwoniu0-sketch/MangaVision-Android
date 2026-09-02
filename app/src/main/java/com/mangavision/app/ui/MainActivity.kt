@@ -15,6 +15,7 @@ import android.util.Log
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -114,6 +115,39 @@ class MainActivity : AppCompatActivity() {
         binding.etCustomOcrUrl.setText(appConfig.ocrCustomUrl)
         binding.etDeepseekKey.setText(appConfig.deepseekKey)
 
+        // 1. 字体大小调节 (0.6x ~ 1.6x)
+        val initialFontProgress = ((appConfig.fontSizeScale - 0.6f) / 1.0f * 100).toInt().coerceIn(0, 100)
+        binding.seekbarFontSize.progress = initialFontProgress
+        binding.tvFontSizeVal.text = "${(appConfig.fontSizeScale * 100).toInt()}%"
+        binding.seekbarFontSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val scale = 0.6f + (progress / 100f) * 1.0f
+                appConfig.fontSizeScale = scale
+                binding.tvFontSizeVal.text = "${(scale * 100).toInt()}%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        // 2. 背景不透明度调节 (0 ~ 100%)
+        binding.seekbarBgOpacity.progress = appConfig.bgOpacityPercent.coerceIn(0, 100)
+        binding.tvBgOpacityVal.text = "${appConfig.bgOpacityPercent}%"
+        binding.seekbarBgOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                appConfig.bgOpacityPercent = progress
+                binding.tvBgOpacityVal.text = "$progress%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        // 3. 字体颜色快速选择
+        binding.etTextColor.setText(appConfig.textColorHex)
+        binding.btnColorBlack.setOnClickListener { binding.etTextColor.setText("#0F172A") }
+        binding.btnColorWhite.setOnClickListener { binding.etTextColor.setText("#FFFFFF") }
+        binding.btnColorYellow.setOnClickListener { binding.etTextColor.setText("#FACC15") }
+        binding.btnColorRed.setOnClickListener { binding.etTextColor.setText("#EF4444") }
+
         binding.btnToggleService.setOnClickListener {
             if (FloatingService.isRunning) {
                 stopFloatingService()
@@ -125,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnSaveConfig.setOnClickListener {
             saveUserConfig()
             val effectiveModel = appConfig.getEffectiveGeminiModel()
-            Toast.makeText(this, "配置已保存！当前生效翻译模型: $effectiveModel", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "配置与外观参数已保存！当前模型: $effectiveModel", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -134,6 +168,7 @@ class MainActivity : AppCompatActivity() {
         appConfig.geminiKeys = binding.etGeminiKeys.text.toString().trim()
         appConfig.ocrCustomUrl = binding.etCustomOcrUrl.text.toString().trim()
         appConfig.deepseekKey = binding.etDeepseekKey.text.toString().trim()
+        appConfig.textColorHex = binding.etTextColor.text.toString().trim().ifBlank { "#0F172A" }
         AppConfig.save(this, appConfig)
     }
 
@@ -164,7 +199,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // 申请录屏与屏幕捕获授权
         try {
             val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             mediaProjectionLauncher.launch(projectionManager.createScreenCaptureIntent())
@@ -210,7 +244,7 @@ class MainActivity : AppCompatActivity() {
                 startService(serviceIntent)
             }
             updateServiceButtonUI(true)
-            Toast.makeText(this, "🎉 悬浮汉化球已就绪！\n（请确认红米手机已开启【后台弹出界面】）", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "🎉 悬浮汉化球已就绪！", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Log.e(TAG, "startFloatingService failed", e)
             Toast.makeText(this, "服务启动失败: ${e.message}", Toast.LENGTH_LONG).show()
