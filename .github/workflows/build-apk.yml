@@ -26,8 +26,10 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Setup Gradle
+      - name: Setup Gradle 8.5
         uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
 
       - name: Build Release APK
         run: |
@@ -54,7 +56,7 @@ jobs:
           body: |
             ### 🏮 MangaVision 漫画视觉汉化 (Android 原生应用)
             
-            > **专为生肉漫画与外语图片打造的屏幕原位视觉汉化神器**
+            > **专为生肉漫画与外语屏幕打造的原生无感视觉汉化神器**
             
             #### ✨ 本版本核心特性：
             - 🚀 **0ms 无感屏幕截取**：基于 Android 原生 `MediaProjection`，无快门声、无快照闪烁、后台极速取图。
