@@ -25,7 +25,7 @@
 
 ## 📱 下载与安装
 
-进入本仓库的 [Releases 页面](https://github.com/liwo1861a-hub/MangaVision-Android/releases)，下载最新版的 `MangaVision-v1.0.0.apk` 即可直接在 Android 手机上安装使用。
+进入本仓库的 [Releases 页面](https://github.com/liwoniu0-sketch/MangaVision-Android/releases)，下载最新版的 `MangaVision-v1.0.0.apk` 即可直接在 Android 手机上安装使用。
 
 ---
 
