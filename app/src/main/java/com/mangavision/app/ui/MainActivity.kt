@@ -96,6 +96,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initViews() {
+        // ===== 新增：工作模式与 API 来源切换 =====
+        val modeItems = arrayOf("视觉直连（整屏扫描，需视觉模型）", "OCR 翻译（先识别文字再翻译）")
+        binding.spinnerPipelineMode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, modeItems)
+        binding.spinnerPipelineMode.setSelection(if (appConfig.pipelineMode == "vision_direct") 0 else 1)
+        binding.spinnerPipelineMode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                appConfig.pipelineMode = if (position == 0) "vision_direct" else "ocr_then_translate"
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val providerItems = arrayOf("Gemini 官方", "自定义 OpenAI 兼容中转")
+        binding.spinnerApiProvider.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, providerItems)
+        binding.spinnerApiProvider.setSelection(if (appConfig.apiProvider == "custom_openai") 1 else 0)
+        binding.spinnerApiProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                appConfig.apiProvider = if (position == 1) "custom_openai" else "gemini"
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        binding.etCustomOpenaiUrl.setText(appConfig.customOpenaiUrl)
+        binding.etCustomOpenaiKey.setText(appConfig.customOpenaiKey)
+        binding.etCustomOpenaiModel.setText(appConfig.customOpenaiModel)
+
+        // ===== 原有：Gemini 模型选择 =====
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, appConfig.geminiModelList)
         binding.spinnerGeminiModel.adapter = adapter
         val selectedIdx = appConfig.geminiModelList.indexOf(appConfig.geminiModel)
@@ -156,8 +182,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnSaveConfig.setOnClickListener {
             saveUserConfig()
-            val effectiveModel = appConfig.getEffectiveGeminiModel()
-            Toast.makeText(this, "配置与外观参数已保存！当前模型: $effectiveModel", Toast.LENGTH_SHORT).show()
+            val modeLabel = if (appConfig.pipelineMode == "vision_direct") "视觉直连" else "OCR 翻译"
+            val apiLabel = if (appConfig.apiProvider == "custom_openai") "自定义中转" else "Gemini 官方"
+            Toast.makeText(this, "已保存：$modeLabel + $apiLabel", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -185,6 +212,9 @@ class MainActivity : AppCompatActivity() {
         appConfig.geminiKeys = binding.etGeminiKeys.text.toString().trim()
         appConfig.ocrCustomUrl = binding.etCustomOcrUrl.text.toString().trim()
         appConfig.deepseekKey = binding.etDeepseekKey.text.toString().trim()
+        appConfig.customOpenaiUrl = binding.etCustomOpenaiUrl.text.toString().trim().ifBlank { "https://api.openai.com/v1" }
+        appConfig.customOpenaiKey = binding.etCustomOpenaiKey.text.toString().trim()
+        appConfig.customOpenaiModel = binding.etCustomOpenaiModel.text.toString().trim()
         appConfig.textColorHex = binding.etTextColor.text.toString().trim().ifBlank { "#0F172A" }
         AppConfig.save(this, appConfig)
     }

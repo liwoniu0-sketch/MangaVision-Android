@@ -40,6 +40,7 @@ import com.mangavision.app.R
 import com.mangavision.app.engine.FallbackTranslateEngine
 import com.mangavision.app.engine.GeminiVisionEngine
 import com.mangavision.app.engine.OcrSpaceEngine
+import com.mangavision.app.engine.OpenAIVisionEngine
 import com.mangavision.app.model.AppConfig
 import com.mangavision.app.model.MangaBubble
 import com.mangavision.app.ui.MainActivity
@@ -68,6 +69,7 @@ class FloatingService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private val geminiEngine = GeminiVisionEngine()
+    private val openAIVisionEngine = OpenAIVisionEngine()
     private val ocrEngine = OcrSpaceEngine()
     private val fallbackEngine = FallbackTranslateEngine()
 
@@ -363,8 +365,9 @@ class FloatingService : Service() {
                     // 应用用户自定义视觉外观 (文字大小/颜色/透明度)
                     overlayView?.setBubbles(bubbles, config)
                     vibrateShort()
-                    val usedModel = config.getEffectiveGeminiModel()
-                    showToast("✨ 汉化完成 (共 ${bubbles.size} 处气泡 | 单击悬浮球随时隐藏)")
+                    val modeLabel = if (config.pipelineMode == "vision_direct") "视觉直连" else "OCR 翻译"
+                    val apiLabel = if (config.apiProvider == "custom_openai") config.customOpenaiModel else "Gemini"
+                    showToast("✨ 汉化完成 (共 ${bubbles.size} 处气泡 | $modeLabel·$apiLabel)")
                 } else {
                     showToast("未检测到有效对白文字")
                 }
@@ -379,12 +382,19 @@ class FloatingService : Service() {
     }
 
     /**
-     * 增强型流水线：带漏译自动二次补漏机制
+     * 增强型流水线：支持「视觉直连」与「OCR 翻译」双模式，带漏译自动二次补漏机制
      */
     private suspend fun processTranslationPipeline(bitmap: Bitmap, config: AppConfig): List<MangaBubble> = withContext(Dispatchers.IO) {
-        val targetModel = config.getEffectiveGeminiModel()
 
-        // 步骤 1：第三方免费 OCR 提取气泡与原文 (带防全屏扩散聚类)
+        // ===== 模式一：整屏视觉直连（Gemini 官方 或 任意 OpenAI 兼容视觉模型）=====
+        if (config.pipelineMode == "vision_direct") {
+            val direct = tryVisionDirect(bitmap, config)
+            if (direct.isNotEmpty()) return@withContext direct
+            // 视觉直连失败 → 自动降级到 OCR 模式，不让用户白等
+            Log.w(TAG, "视觉直连失败，自动降级为 OCR 翻译模式")
+        }
+
+        // ===== 模式二：先 OCR 再翻译 =====
         val ocrBoxes = ocrEngine.recognizeBoxes(
             bitmap = bitmap,
             keyList = config.ocrApiKeyList,
@@ -392,16 +402,28 @@ class FloatingService : Service() {
             customEndpoint = config.ocrCustomUrl
         )
 
-        // 步骤 2：对白汉化流转
         if (ocrBoxes.isNotEmpty()) {
             var translatedList: List<MangaBubble> = emptyList()
 
-            if (config.geminiKeys.isNotBlank()) {
+            // 按用户选择的 API 来源执行翻译
+            if (config.apiProvider == "custom_openai" && config.customOpenaiKey.isNotBlank() && config.customOpenaiModel.isNotBlank()) {
+                try {
+                    translatedList = fallbackEngine.translateWithOpenAIStyle(
+                        bubbles = ocrBoxes,
+                        baseUrl = config.getEffectiveCustomOpenaiUrl(),
+                        apiKey = config.customOpenaiKey,
+                        model = config.customOpenaiModel,
+                        targetLang = config.targetLang
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "自定义中转翻译失败: ${e.message}")
+                }
+            } else if (config.geminiKeys.isNotBlank()) {
                 try {
                     translatedList = geminiEngine.translateBubbleTexts(
                         bubbles = ocrBoxes,
                         rawKeys = config.geminiKeys,
-                        model = targetModel,
+                        model = config.getEffectiveGeminiModel(),
                         targetLang = config.targetLang,
                         sourceLang = config.sourceLang
                     )
@@ -432,22 +454,45 @@ class FloatingService : Service() {
                 } catch (_: Exception) {}
             }
 
-            return@withContext translatedList
+            if (translatedList.isNotEmpty()) return@withContext translatedList
         }
 
-        // 兜底模式：Gemini 视觉多模态直连全页扫描
-        if (config.geminiKeys.isNotBlank()) {
+        // OCR 也没拿到结果：最后再尝试一次视觉直连（覆盖纯视觉漫画无文字框的场景）
+        return@withContext tryVisionDirect(bitmap, config)
+    }
+
+    /**
+     * 按当前 API 来源执行一次整屏视觉直连；失败返回空列表，由调用方降级
+     */
+    private suspend fun tryVisionDirect(bitmap: Bitmap, config: AppConfig): List<MangaBubble> {
+        if (config.apiProvider == "custom_openai") {
+            if (config.customOpenaiKey.isBlank() || config.customOpenaiModel.isBlank()) return emptyList()
             try {
-                return@withContext geminiEngine.translateScreenImage(
+                return openAIVisionEngine.translateScreenImage(
                     bitmap = bitmap,
-                    rawKeys = config.geminiKeys,
-                    model = targetModel,
+                    baseUrl = config.getEffectiveCustomOpenaiUrl(),
+                    apiKey = config.customOpenaiKey,
+                    model = config.customOpenaiModel,
                     targetLang = config.targetLang
                 )
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Log.w(TAG, "自定义视觉直连失败: ${e.message}")
+                return emptyList()
+            }
         }
 
-        return@withContext emptyList()
+        if (config.geminiKeys.isBlank()) return emptyList()
+        try {
+            return geminiEngine.translateScreenImage(
+                bitmap = bitmap,
+                rawKeys = config.geminiKeys,
+                model = config.getEffectiveGeminiModel(),
+                targetLang = config.targetLang
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Gemini 视觉直连失败: ${e.message}")
+            return emptyList()
+        }
     }
 
     private suspend fun captureScreenBitmap(): Bitmap? = withContext(Dispatchers.Default) {

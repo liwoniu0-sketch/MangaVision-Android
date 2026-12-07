@@ -1,12 +1,20 @@
 # 🏮 MangaVision 漫画视觉汉化 (Android App)
 
 > **专为生肉漫画与外语屏幕打造的原生无感视觉汉化神器**  
-> 一键屏幕无感截图 + Gemini 多模态视觉直连定位 + 免费 OCR 多引擎容灾 + 全屏原位气泡覆盖。
+> 一键屏幕无感截图 + Gemini / 任意 OpenAI 兼容中转视觉直连定位 + 免费 OCR 多引擎容灾 + 全屏原位气泡覆盖。
 
 ---
 
 ## ✨ 核心特性
 
+- 🔌 **自定义 OpenAI 兼容 API（v1.0.8 新增）**：
+  - 主界面可直接填写任意中转的 API 地址 / Key / 模型名，无需改代码；
+  - 同一套配置同时服务于「视觉直连」与「纯文字翻译」两条链路；
+  - Gemini 官方通道完整保留，老用户配置自动兼容。
+- 🔄 **视觉直连 / OCR 翻译双模式（v1.0.8 新增）**：
+  - 「视觉直连」整屏扫描定位气泡（需视觉模型，如 gpt-4o / qwen-vl-max）；
+  - 「OCR 翻译」先识别文字再翻译，适合纯文本模型；
+  - 界面一键切换，视觉失败自动降级 OCR。
 - 🚀 **0ms 无感瞬时截屏**：
   - 基于 Android 原生 `MediaProjection API`，单次授权后后台静默提取屏幕像素，无快门声、无截图文件垃圾、0毫秒极速响应。
 - 🧠 **Gemini 视觉多模态直连**：
@@ -25,7 +33,9 @@
 
 ## 📱 下载与安装
 
-进入本仓库的 [Releases 页面](https://github.com/liwoniu0-sketch/MangaVision-Android/releases)，下载最新版的 `MangaVision-v1.0.0.apk` 即可直接在 Android 手机上安装使用。
+进入本仓库的 [Releases 页面](https://github.com/liwoniu0-sketch/MangaVision-Android/releases)，下载最新版的 `MangaVision-v1.0.8.apk` 即可直接在 Android 手机上安装使用。
+
+> ⚠️ 使用自定义中转前，请确认你所填的模型**支持图片输入**；纯文本模型请切换到「OCR 翻译」模式。
 
 ---
 

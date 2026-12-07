@@ -64,40 +64,38 @@ jobs:
       - name: Rename and Prepare APK Artifact
         run: |
           mkdir -p release-apk
-          cp app/build/outputs/apk/release/*.apk release-apk/MangaVision-v1.0.7.apk
+          cp app/build/outputs/apk/release/*.apk release-apk/MangaVision-v1.0.8.apk
           echo "APK successfully built and signed."
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MangaVision-v1.0.7-APK
-          path: release-apk/MangaVision-v1.0.7.apk
+          name: MangaVision-v1.0.8-APK
+          path: release-apk/MangaVision-v1.0.8.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         with:
-          tag_name: v1.0.7
-          name: "🏮 MangaVision Android v1.0.7 密集对白融合与基准标定版"
+          tag_name: v1.0.8
+          name: "🏮 MangaVision Android v1.0.8 自定义 OpenAI 兼容 API 版"
           body: |
-            ### 🏮 MangaVision 漫画视觉汉化 (Android 原生应用 v1.0.7)
+            ### 🏮 MangaVision 漫画视觉汉化 (Android 原生应用 v1.0.8)
             
-            > **专为密集对白区域智能融合、防重叠遮盖与 50% 基准值排版深度重构版**
+            > **新增 OpenAI 兼容中转 API + 视觉直连 / OCR 翻译双模式自由切换**
             
-            #### 🛠️ v1.0.7 核心优化与更新：
-            - 🧩 **密集与重叠区域智能融合算法**：
-              - 自动识别密集重叠与相邻气泡，**合并为一个干净的统一对话气泡框**；
-              - 多段对白自动分行排列，**彻底消除多重白框相互遮挡盖字的问题**！
-            - 🎯 **50% 基准值排版映射**：
-              - **文字大小 SeekBar**：50% 即为默认 1.0x 标准大小，向左 0% 缩小至 0.4x，向右 100% 放大至 1.8x；
-              - **背景透明度 SeekBar**：50% 即为默认 85% 纸质米白底色，向左 0% 完全透明无底色，向右 100% 纯白不透。
-            - 🔑 **官方固化签名（无缝直接覆盖安装）**：与 v1.0.5 / v1.0.6 证书完全一致，**直接点击下载覆盖安装即可升级**！
+            #### 🛠️ v1.0.8 核心优化与更新：
+            - 🔌 **自定义 OpenAI 兼容 API**：主界面新增「API 地址 / API Key / 模型名」输入框，任意兼容 OpenAI 格式的中转都能直接填，一个 Key 走天下；
+            - 🔄 **双模式自由切换**：新增「工作模式」开关——「视觉直连」整屏扫描翻译（需视觉模型，如 gpt-4o / qwen-vl-max）与「OCR 翻译」先识别再翻译，随时切换；视觉失败自动降级 OCR，绝不白等；
+            - 🤖 **全链路统一**：自定义中转同时支持视觉直连与纯文字翻译，Gemini 官方通道完整保留，老配置自动兼容；
+            - 🧩 **沿用 v1.0.7 密集重叠气泡融合算法与 50% 基准值排版**；
+            - 🔑 **官方固化签名（无缝直接覆盖安装）**：与历史版本证书完全一致，**直接点击下载覆盖安装即可升级**！
             
             #### 📱 安装指南：
-            直接下载下方 Assets 中的 `MangaVision-v1.0.7.apk`，覆盖安装即可体验！
+            直接下载下方 Assets 中的 `MangaVision-v1.0.8.apk`，覆盖安装即可体验！
           draft: false
           prerelease: false
           files: |
-            release-apk/MangaVision-v1.0.7.apk
+            release-apk/MangaVision-v1.0.8.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

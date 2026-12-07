@@ -4,12 +4,15 @@ import android.content.Context
 import com.google.gson.Gson
 
 data class AppConfig(
-    // 翻译模式: "ocr_then_translate" (第三方免费OCR+模型翻译) | "gemini_vision" (Gemini多模态视觉)
+    // 工作模式: "ocr_then_translate" (先OCR再翻译) | "vision_direct" (整屏视觉直连)
     var pipelineMode: String = "ocr_then_translate",
-    
-    // 翻译引擎类型: "gemini" | "google_free" | "microsoft_free" | "deepseek" | "custom_openai"
+
+    // API 来源: "gemini" (Gemini 官方) | "custom_openai" (任意 OpenAI 兼容中转)
+    var apiProvider: String = "gemini",
+
+    // 翻译引擎类型（保留兼容旧配置）: "gemini" | "google_free" | "microsoft_free" | "deepseek" | "custom_openai"
     var translateEngine: String = "gemini",
-    
+
     // Gemini 配置 (默认翻译模型: gemini-3.5-flash-lite)
     var geminiKeys: String = "",
     var geminiModel: String = "gemini-3.5-flash-lite",
@@ -37,6 +40,8 @@ data class AppConfig(
 
     // 备用引擎
     var deepseekKey: String = "",
+
+    // 自定义 OpenAI 兼容中转 API（视觉直连与纯文字翻译共用同一套地址/Key/模型）
     var customOpenaiUrl: String = "https://api.openai.com/v1",
     var customOpenaiKey: String = "",
     var customOpenaiModel: String = "",
@@ -56,6 +61,17 @@ data class AppConfig(
         } else {
             "gemini-3.5-flash-lite"
         }
+    }
+
+    /** 是否走整屏视觉直连模式 */
+    fun isVisionDirect(): Boolean = pipelineMode == "vision_direct"
+
+    /** 是否使用自定义 OpenAI 兼容中转 */
+    fun isCustomOpenAi(): Boolean = apiProvider == "custom_openai"
+
+    /** 自定义中转地址：自动去掉尾部斜杠，避免拼出 //chat/completions */
+    fun getEffectiveCustomOpenaiUrl(): String {
+        return customOpenaiUrl.trim().trimEnd('/').ifBlank { "https://api.openai.com/v1" }
     }
 
     /**
@@ -98,6 +114,11 @@ data class AppConfig(
                     val cfg = Gson().fromJson(json, AppConfig::class.java)
                     if (cfg.geminiModel.isBlank()) cfg.geminiModel = "gemini-3.5-flash-lite"
                     if (cfg.textColorHex.isBlank()) cfg.textColorHex = "#0F172A"
+                    // 旧配置兼容：老版本把视觉模式叫 gemini_vision
+                    if (cfg.pipelineMode == "gemini_vision") cfg.pipelineMode = "vision_direct"
+                    if (cfg.pipelineMode.isBlank()) cfg.pipelineMode = "ocr_then_translate"
+                    if (cfg.apiProvider.isBlank()) cfg.apiProvider = "gemini"
+                    if (cfg.customOpenaiUrl.isBlank()) cfg.customOpenaiUrl = "https://api.openai.com/v1"
                     cfg
                 } catch (e: Exception) {
                     AppConfig()
